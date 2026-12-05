@@ -205,7 +205,8 @@ export function bolehHalaman(kunci) {
   // Rincian upah per pekerja: hanya pemegang hak "Lihat rincian upah".
   // Kepala divisi cukup menyetujui lembur/premi — tidak perlu tahu gaji
   // orang per orang. Ringkasan (angka gabungan) tetap terbuka untuk semua.
-  if (kunci === 'payroll' || kunci === 'rekap' || kunci === 'operator') return punyaHak('upah');
+  if (kunci === 'payroll') return punyaHak('upah') || bolehUnduhPayrollBca();
+  if (kunci === 'rekap' || kunci === 'operator') return punyaHak('upah');
   // Halaman sistem: data terhapus, riwayat perubahan, pengaturan/token.
   // Riwayat memuat nama siapa menyimpan apa, dan Pengaturan memuat token —
   // dua-duanya urusan admin.
