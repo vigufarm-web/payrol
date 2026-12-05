@@ -32,6 +32,7 @@ test('pemantau semua divisi dapat unduh BCA dengan hak terpisah tanpa akses edit
   assert.equal(P.bolehHalaman('payroll'), true);
   assert.equal(P.bolehHalaman('rekap'), false);
   assert.equal(P.punyaHak('upah'), false);
+  assert.equal(P.bolehLihatRincianPayroll(), false);
 
   class Elemen {
     nodes = [];
@@ -47,6 +48,11 @@ test('pemantau semua divisi dapat unduh BCA dengan hak terpisah tanpa akses edit
   const labels = (n) => n instanceof Elemen ? [n.textContent, ...n.nodes.flatMap(labels)] : [n];
   assert.equal(labels(page).filter((label) => label === 'Unduh Payroll BCA').length, 2);
   assert.ok(!labels(page).includes('Unduh CSV'));
+  D.state.data.web.pengguna.ho.hak.upah_payroll = true;
+  assert.equal(P.bolehLihatRincianPayroll(), true);
+  assert.equal(P.bolehHalaman('rekap'), false);
+  assert.equal(P.bolehInput(), false);
+  assert.equal(P.bolehRevisi(), false);
   for (const user of ['kebun', 'lihat']) {
     sesi.set('app.siapa', user);
     assert.equal(P.bolehUnduhPayrollBca(), false);

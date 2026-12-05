@@ -338,7 +338,7 @@ function tombolUnduhPayrollBca(periode) {
 }
 
 export function halamanPayroll({ periode }) {
-  if (!P.punyaHak('upah')) {
+  if (!P.bolehLihatRincianPayroll()) {
     if (!P.bolehUnduhPayrollBca()) return el('section', {}, ['Akun ini tidak memiliki akses Payroll.']);
     return el('section.lembar', {}, [
       el('div.lembar-kepala', {}, [
@@ -387,13 +387,13 @@ export function halamanPayroll({ periode }) {
           }),
           'Tampilkan bank & rekening',
         ]),
-        el('button.tombol-samar', {
+        P.punyaHak('upah') ? el('button.tombol-samar', {
           type: 'button', teks: 'Unduh CSV',
           onclick: () => unduhCsv(
             `Payroll ${periode.judul()}.csv`,
             [...kolomDasar().filter(c=>!['bank','rekening'].includes(c.k)), { l: 'Bank', k: 'bank' }, { l: 'No. rekening', k: 'rekening' }],
             data),
-        }),
+        }) : null,
         // rekap gaji resmi (8 lembar) — khusus admin yang pegang semua divisi
         (!P.adaPengguna() || P.siapa()?.admin === true) ? el('button.tombol-utama.tombol-kecil', {
           type: 'button', teks: 'Unduh Rekap Gaji (Excel)',

@@ -41,6 +41,7 @@ export const HAK = [
   ['laporan', 'Lihat Laporan Kebun', 'Laporan biaya operasional kebunnya sendiri terhadap target'],
   ['upah', 'Lihat rincian upah', 'Halaman Payroll & Rekap — upah per pekerja dan biaya per blok/kegiatan. '
     + 'Tanpa hak ini, angka upah per orang tidak bisa dilihat'],
+  ['upah_payroll', 'Lihat rincian Payroll', 'Boleh membaca tabel upah pekerja di halaman Payroll Operasional. Cakupan semua divisi wajib.'],
   ['ekspor_bca', 'Unduh Payroll BCA', 'Unduh rekening dan gaji untuk semua divisi Payroll Operasional. Cakupan semua divisi wajib.'],
   ['batal', 'Batalkan persetujuan', 'Boleh membatalkan lembur/premi/log yang telanjur di-acc (kembali jadi menunggu)'],
   ['blok', 'Kelola blok & lahan', 'Admin blok lahan: menambah/mengubah master Blok — nama, luas (ha), divisi, aktif'],
@@ -153,6 +154,12 @@ export const bolehSetuju = () => punyaHak('setuju');
 export const bolehLaporan = () => punyaHak('laporan');
 export const bolehBatal = () => punyaHak('batal');
 
+export function bolehLihatRincianPayroll() {
+  return D.state.path === BAGIAN_INDUK
+    && bolehBagian(BAGIAN_INDUK)
+    && (punyaHak('upah') || (punyaHak('upah_payroll') && divisiBoleh() === null));
+}
+
 export function bolehUnduhPayrollBca() {
   if (D.state.path !== BAGIAN_INDUK) return false;
   if (!adaPengguna()) return true;
@@ -205,7 +212,7 @@ export function bolehHalaman(kunci) {
   // Rincian upah per pekerja: hanya pemegang hak "Lihat rincian upah".
   // Kepala divisi cukup menyetujui lembur/premi — tidak perlu tahu gaji
   // orang per orang. Ringkasan (angka gabungan) tetap terbuka untuk semua.
-  if (kunci === 'payroll') return punyaHak('upah') || bolehUnduhPayrollBca();
+  if (kunci === 'payroll') return bolehLihatRincianPayroll() || bolehUnduhPayrollBca();
   if (kunci === 'rekap' || kunci === 'operator') return punyaHak('upah');
   // Halaman sistem: data terhapus, riwayat perubahan, pengaturan/token.
   // Riwayat memuat nama siapa menyimpan apa, dan Pengaturan memuat token —
