@@ -136,7 +136,7 @@ const MODUL = {
       // Dinamai "Laporan ALB & Kendaraan" supaya sejajar dengan "Laporan
       // Kebun" di bagian payroll — isinya memang padanannya: biaya periode
       // ini dibandingkan targetnya.
-      monitor: { l: 'Laporan ALB & Kendaraan', sub: 'Upah, premi, solar, dan servis terhadap target', buat: halamanMonitorAlat, periode: true },
+      monitor: { l: 'Laporan ALB & Kendaraan', sub: 'Upah dan premi operator terhadap target', buat: halamanMonitorAlat, periode: true },
       persetujuan: { l: 'Persetujuan', sub: 'Premi Infra menunggu acc', buat: halamanPersetujuanAlat },
       tarifpremi: { l: 'Tarif premi unit', sub: 'Rp per HM dan per KM tiap unit', buat: halamanTarifPremi },
       kualitas: { l: 'Pemeriksaan data', sub: 'Temukan data ganda, referensi rusak, dan meter tidak wajar', buat: halamanPemeriksaan },
@@ -601,6 +601,7 @@ export function gambar() {
       setuju: P.bolehSetuju, divisi: P.divisiBoleh, master: P.bolehMaster, batal: P.bolehBatal,
       // admin penuh — dipakai alat yang menyentuh data semua divisi sekaligus
       admin: P.bolehMonitorSemua,
+      upahOperator: P.bolehLihatRincianOperator,
       // "Kelola blok & lahan" = admin blok untuk SELURUH kebun, bukan hanya
       // divisinya sendiri; master Blok karena itu tidak disaring divisi.
       kelolaBlok: () => P.bolehMasterTabel('blocks'),

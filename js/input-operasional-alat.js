@@ -1,3 +1,4 @@
+import { operatorPayroll } from './payroll-model.js';
 import {approvalDateNotice} from './approval-dates.js';
 import {approvalSelection,approvalDateOptions} from './approval-date-selection.js';
 import {explainApproval} from './approval-editor.js';
@@ -1245,12 +1246,11 @@ export function halamanPersetujuanAlat({ gambar, bisaEdit, hak }) {
 // =====================================================================
 // HALAMAN: Monitor kepala divisi Infra — gabungan HK payroll + alat berat
 // =====================================================================
-let pilihanMonitor = { jenis: 'paruh1', solar: 'bulan' };
+let pilihanMonitor = { jenis: 'paruh1' };
 
-export function halamanMonitorAlat({ periode, gambar, bisaEdit }) {
+export function halamanMonitorAlat({ periode, gambar, bisaEdit, hak }) {
   const wadah = el('section');
   const tempatBiaya = el('div');
-  const tempatSolar = el('div');
 
   const kunciBulan = () => `${periode.tahun}-${String(periode.bulan).padStart(2, '0')}`;
   const targetKini = () => {
@@ -1261,49 +1261,18 @@ export function halamanMonitorAlat({ periode, gambar, bisaEdit }) {
   };
 
   // ------------------------------------------------ biaya vs target periode
-  const gambarBiaya = async () => {
-    kosongkan(tempatBiaya).append(el('p.bantuan', { teks: 'Menghitung…' }));
+  const gambarBiaya = () => {
     const r = rentangPeriode(periode.tahun, periode.bulan, pilihanMonitor.jenis);
-    const dalam = (x) => !x.deleted_at && x.tanggal >= r.dari && x.tanggal <= r.sampai;
-
-    const log = D.baris('work_logs').filter((x) => dalam(x));
-    let totalHkOp = 0; let upahHkOp = 0; let premiOp = 0;
-    for (const x of log) {
-      const o = D.cari('operators', x.operator_id);
-      const hk = Number(x.hk) || 0;
-      totalHkOp += hk;
-      upahHkOp += hk * (Number(o?.tarif_harian) || 0);
-      if (D.disetujui('work_logs', x.id)) {
-        premiOp += Number(x.premi) || 0;
-      }
-    }
-    const biayaSolar = D.baris('fuel_logs').filter(dalam)
-      .reduce((n, x) => n + (Number(x.liter) || 0) * (Number(x.harga_liter) || 0), 0);
-    const servis = D.baris('service_logs').filter(dalam);
-    const biayaServis = servis.reduce((n, x) => n + (Number(x.biaya) || 0), 0);
-
-    // Laporan ini KHUSUS alat berat & kendaraan. Upah pekerja divisi
-    // Infrastruktur sengaja TIDAK ikut dihitung di sini — tempatnya di
-    // Laporan Kebun, dengan targetnya sendiri. Kalau ikut dihitung di sini,
-    // upah yang sama dinilai terhadap DUA target sekaligus.
-    // Target di halaman ini dipakai memantau TENAGA KERJA: upah HK operator,
-    // upah jam, dan premi. Solar & servis tetap ditampilkan sebagai biaya
-    // unit, tapi TIDAK diadu ke target itu — kalau ikut, angka targetnya
-    // jadi tidak nyambung dengan upah yang sebenarnya mau dipantau.
-    const upahTk = upahHkOp + premiOp;
-    const biayaUnit = biayaSolar + biayaServis;
-    const total = upahTk + biayaUnit;      // dipakai di tabel rincian saja
-    const totalHk = totalHkOp;
-    const upahHkGabungan = upahHkOp;
+    const log = D.baris('work_logs').filter((x) => !x.deleted_at && x.tanggal >= r.dari && x.tanggal <= r.sampai);
+    const operator = operatorPayroll(D.state.data, r.dari, r.sampai);
+    const jumlah = (kolom) => operator.reduce((n, x) => n + x[kolom], 0);
+    const totalHkOp = jumlah('hk');
+    const upahHkOp = jumlah('upah_harian');
+    const premiOp = jumlah('premi');
+    const upahTk = jumlah('total');
     const target = targetKini();
     const persen = target ? Math.round((upahTk / target) * 1000) / 10 : null;
-
-    // Tanggal kegiatan TERAKHIR — HK dan operasi tidak menunggu acc.
-    // angka di atas sudah sampai tanggal berapa (hari ini tgl 14 tapi input
-    // terakhir tgl 12 berarti dua hari belum masuk).
-    const tglTerakhir = [...log, ...D.baris('fuel_logs').filter(dalam),
-      ...D.baris('service_logs').filter(dalam)]
-      .map((x) => x.tanggal).sort().at(-1) || null;
+    const tglTerakhir = log.map((x) => x.tanggal).sort().at(-1) || null;
     const j = jedaInput(tglTerakhir);
     const telat = j.tertinggal != null && j.tertinggal >= 2;
     const kotak = (l, v, sat = '') => el('div', {}, [
@@ -1316,7 +1285,6 @@ export function halamanMonitorAlat({ periode, gambar, bisaEdit }) {
       el('dl.angka-utama', {}, [
         kotak('Total HK operator', fhk(totalHkOp), 'HK'),
         kotak('Upah tenaga kerja', rupiah(upahTk), 'Rp'),
-        kotak('Solar + servis', rupiah(biayaUnit), 'Rp'),
         kotak('Unit beroperasi', angka(new Set(log.map((x) => Number(x.unit_id))).size), 'unit'),
         kotak('Hari ada kegiatan', angka(new Set(log.map((x) => x.tanggal)).size), 'hari'),
         el('div', { title: telat
@@ -1337,8 +1305,6 @@ export function halamanMonitorAlat({ periode, gambar, bisaEdit }) {
         ], [
           { jenis: 'Upah HK operator', jumlah: `${fhk(totalHkOp)} HK`, rp: upahHkOp },
           { jenis: 'Premi operator (disetujui)', jumlah: '', rp: premiOp },
-          { jenis: 'Solar', jumlah: '', rp: biayaSolar },
-          { jenis: 'Servis', jumlah: `${servis.length} kali`, rp: biayaServis },
         ], { kosong: 'Belum ada biaya.' }),
         el('p.bantuan', {
           teks: 'Khusus alat berat & kendaraan. Upah pekerja divisi Infrastruktur TIDAK ikut '
@@ -1348,112 +1314,32 @@ export function halamanMonitorAlat({ periode, gambar, bisaEdit }) {
         el('h3', { style: 'margin:1.1rem 0 .3rem;font-size:1rem',
           teks: 'Tenaga kerja terhadap target' }),
         target == null
-          ? el('p.bantuan', { teks: 'Target periode ini belum diisi — klik "Atur target" '
-            + 'untuk mengisi manual, mis. 15.000.000 per 2 minggu.' })
+          ? el('p.bantuan', { teks: bisaEdit() ? 'Target periode ini belum diisi — klik "Atur target" '
+            + 'untuk mengisi manual, mis. 15.000.000 per 2 minggu.' : 'Target periode ini belum diisi.' })
           : el('div', {}, [
             el('div.meter', {}, [el('div.meter-isi' + (upahTk > target ? '.lewat' : ''), {
               style: `width:${Math.min(100, persen)}%`,
             })]),
             el('p', { teks: `Upah tenaga kerja ${rupiahPenuh(upahTk)} dari target `
               + `${rupiahPenuh(target)} (${angka(persen, 1)}%).` }),
-            el('p.bantuan', { teks: `Yang diadu ke target hanya upah operator dan `
-              + `premi. Solar & servis ${rupiahPenuh(biayaUnit)} tidak ikut dihitung di sini.` }),
             kotakRekomendasi(rekomendasiAnggaran(
-              { total: upahTk, totalHk, upahHk: upahHkGabungan }, target,
+              { total: upahTk, totalHk: totalHkOp, upahHk: upahHkOp }, target,
               r.dari, r.sampai, tglTerakhir), target),
           ]),
       ]),
-    ]));
-  };
-
-  // ------------------------- pemakaian solar: terpisah dari periode biaya.
-  // Isi solar sifatnya terputus-putus (sekali isi untuk beberapa hari), jadi
-  // dihitung per BULAN atau KESELURUHAN — bukan per 2 minggu.
-  const gambarSolar = () => {
-    kosongkan(tempatSolar);
-    const perBulan = pilihanMonitor.solar === 'bulan';
-    const kb = kunciBulan();
-    const pas = (x) => !x.deleted_at && (!perBulan || String(x.tanggal).startsWith(kb));
-
-    const kelompok = new Map();   // unit -> angka (per unit, bukan per tipe)
-    const ambil = (unitId) => {
-      const u = D.cari('units', unitId);
-      const k = u ? u.id : 'lainnya';
-      if (!kelompok.has(k)) {
-        kelompok.set(k, {
-          unit: u ? TABEL.units.label(u) : 'Unit terhapus',
-          kategori: (u?.kategori || 'Lainnya').toUpperCase(),
-          pakaiHm: pakaiHm(u), liter: 0, rp: 0, hm: 0, km: 0,
-        });
-      }
-      return kelompok.get(k);
-    };
-    for (const x of D.baris('fuel_logs')) {
-      if (!pas(x)) continue;
-      const b = ambil(x.unit_id);
-      b.liter += Number(x.liter) || 0;
-      b.rp += (Number(x.liter) || 0) * (Number(x.harga_liter) || 0);
-    }
-    for (const x of D.baris('work_logs')) {
-      if (!pas(x)) continue;
-      const b = ambil(x.unit_id);
-      b.hm += hmPakai(x);
-      b.km += kmPakai(x);
-    }
-
-    const baris = [...kelompok.values()]
-      .sort((a, b) => a.kategori.localeCompare(b.kategori, 'id')
-        || a.unit.localeCompare(b.unit, 'id'))
-      .map((b) => ({
-        unit: b.unit,
-        kategori: b.kategori,
-        liter: b.liter,
-        rp: b.rp,
-        terpakai: b.pakaiHm ? `${angka(b.hm, 1)} HM` : `${angka(b.km, 1)} KM`,
-        // alat berat dinilai dari liter/HM, kendaraan dari KM/liter
-        rasio: b.pakaiHm
-          ? (b.liter && b.hm
-            ? `${angka(b.liter / b.hm, 2)} liter/HM (${angka(b.hm / b.liter, 2)} HM/liter)`
-            : '–')
-          : (b.km && b.liter
-            ? `${angka(b.km / b.liter, 2)} KM/liter (${angka(b.liter / b.km, 2)} liter/KM)`
-            : '–'),
-        perSatuan: b.pakaiHm
-          ? (b.hm ? `${rupiahPenuh(b.rp / b.hm)} per HM` : '–')
-          : (b.km ? `${rupiahPenuh(b.rp / b.km)} per KM` : '–'),
-      }));
-
-    const pilihSolar = pilihan([
-      { nilai: 'bulan', label: `Bulan terpilih (${kb})` },
-      { nilai: 'semua', label: 'Keseluruhan data' },
-    ], pilihanMonitor.solar, {
-      saatUbah: () => { pilihanMonitor.solar = pilihSolar.value || 'bulan'; gambarSolar(); },
-    });
-    pilihSolar.querySelector('option[value=""]')?.remove();
-    pilihSolar.value = pilihanMonitor.solar;
-
-    tempatSolar.append(el('div.lembar', { style: 'margin-top:1.4rem' }, [
-      el('div.lembar-kepala', {}, [
-        el('h2', { teks: 'Pemakaian solar per unit' }),
-        pilihSolar,
-      ]),
+    ]), hak?.upahOperator?.() ? el('div.lembar', {}, [
+      el('div.lembar-kepala', {}, [el('h2', { teks: 'Rekap gaji per operator' })]),
       el('div.lembar-isi', {}, [
         tabel([
-          { l: 'Unit', k: 'unit' },
-          { l: 'Tipe', k: 'kategori' },
-          { l: 'Terpakai', k: 'terpakai' },
-          { l: 'Solar (liter)', k: 'liter', jenis: 'angka', pecahan: 1, total: true },
-          { l: 'Biaya solar (Rp)', k: 'rp', jenis: 'uang', total: true },
-          { l: 'Pemakaian', k: 'rasio' },
-          { l: 'Biaya per satuan', k: 'perSatuan' },
-        ], baris, { kosong: 'Belum ada pengisian solar.' }),
-        el('p.bantuan', {
-          teks: 'Pengisian solar sifatnya terputus-putus (sekali isi dipakai beberapa hari), jadi '
-            + 'pemakaian dihitung per bulan atau keseluruhan — bukan per 2 minggu. '
-            + 'HM/KM langsung dihitung karena tidak memerlukan persetujuan.',
-        }),
+          { l: 'Nama operator', k: 'nama' },
+          { l: 'Hari kerja', k: 'hari_kerja', jenis: 'angka' },
+          { l: 'HK', k: 'hk', jenis: 'hk', total: true },
+          { l: 'Upah harian (Rp)', k: 'upah_harian', jenis: 'uang', total: true },
+          { l: 'Premi disetujui (Rp)', k: 'premi', jenis: 'uang', total: true },
+          { l: 'Total gaji (Rp)', k: 'total', jenis: 'uang', total: true },
+        ], operator, { kosong: 'Belum ada gaji operator pada periode ini.' }),
       ]),
-    ]));
+    ]) : el('div'));
   };
 
   // ------------------------------------------------------------ kerangka
@@ -1477,8 +1363,8 @@ export function halamanMonitorAlat({ periode, gambar, bisaEdit }) {
       const inP2 = el('input', { type: 'number', step: '100000', min: '0', nilai: t.paruh2 || '' });
       const inB = el('input', { type: 'number', step: '100000', min: '0', nilai: t.bulan || '' });
       const pn = panel(`Target biaya ALB & Kendaraan — ${kunciBulan()}`, el('div', {}, [
-        el('p.bantuan', { teks: 'Target KHUSUS alat berat & kendaraan: upah operator, premi, '
-          + 'solar, dan servis. Upah pekerja divisi Infrastruktur punya targetnya sendiri di '
+        el('p.bantuan', { teks: 'Target upah dan premi operator alat berat & kendaraan. '
+          + 'Upah pekerja divisi Infrastruktur punya targetnya sendiri di '
           + 'Pengaturan Kebun. Contoh: 15.000.000 per paruh (2 minggu).' }),
         el('div.baris-isian', {}, [isian('Paruh 1 (Rp)', inP1), isian('Paruh 2 (Rp)', inP2)]),
         isian('Sebulan penuh (Rp)', inB),
@@ -1506,9 +1392,8 @@ export function halamanMonitorAlat({ periode, gambar, bisaEdit }) {
       el('h2', { teks: 'Periode biaya' }), pilihJenis,
       ...(bisaEdit() ? [tombolTarget] : []),
     ]),
-  ]), tempatBiaya, tempatSolar);
+  ]), tempatBiaya);
   gambarBiaya();
-  gambarSolar();
   return wadah;
 }
 

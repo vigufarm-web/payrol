@@ -160,6 +160,13 @@ export function bolehLihatRincianPayroll() {
     && (punyaHak('upah') || (punyaHak('upah_payroll') && divisiBoleh() === null));
 }
 
+export function bolehLihatRincianOperator() {
+  if (D.state.path !== 'data/alat-berat.json' || !bolehBagian()) return false;
+  return punyaHak('upah') || (
+    punyaHak('upah_payroll') && aksesEntry(siapa(), BAGIAN_INDUK)?.divisi === 'semua'
+  );
+}
+
 export function bolehUnduhPayrollBca() {
   if (D.state.path !== BAGIAN_INDUK) return false;
   if (!adaPengguna()) return true;
