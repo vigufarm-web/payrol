@@ -37,3 +37,24 @@ test('laporan ALB menampilkan rekap operator untuk pemegang hak tanpa solar dan 
   assert.ok(!b.includes('OP UJI'));
   assert.ok(b.includes('315.000'));
 });
+
+test('biaya per lokasi menyembunyikan kolom solar dan servis yang bernilai nol secara terpisah', async (t) => {
+  globalThis.Node = Elemen;
+  globalThis.document = { createElement: () => new Elemen(), createTextNode: (v) => v };
+  t.after(() => { delete globalThis.Node; delete globalThis.document; });
+  const { halamanBiayaLokasi } = await import('../js/laporan-alat.js');
+  const periode = { rentang: () => ['2026-10-01', '2026-10-31'], judul: () => 'Oktober 2026' };
+  D.state.data = structuredClone(alat);
+  const tabel = D.state.data.tabel;
+  tabel.fuel_logs = [];
+  tabel.service_logs = [];
+  const isi = () => label(halamanBiayaLokasi({ periode }));
+  assert.ok(isi().includes('Tenaga kerja (Rp)'));
+  assert.ok(!isi().includes('Solar (Rp)'));
+  assert.ok(!isi().includes('Servis (Rp)'));
+  tabel.fuel_logs.push({ tanggal: '2026-10-12', unit_id: 1, liter: 10, harga_liter: 10000 });
+  assert.ok(isi().includes('Solar (Rp)'));
+  assert.ok(!isi().includes('Servis (Rp)'));
+  tabel.service_logs.push({ tanggal: '2026-10-13', unit_id: 1, biaya: 40000 });
+  assert.ok(isi().includes('Servis (Rp)'));
+});

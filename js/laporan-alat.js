@@ -355,6 +355,8 @@ export function halamanBiayaLokasi({ periode }) {
   const data = [...per.values()]
     .map((b) => ({ ...b, total: b.tenaga + b.solar + b.servis }))
     .sort((a, b) => b.total - a.total);
+  const tampilSolar = data.some((r) => r.solar !== 0);
+  const tampilServis = data.some((r) => r.servis !== 0);
 
   return el('section', {}, [
     el('div.lembar', {}, [
@@ -369,14 +371,14 @@ export function halamanBiayaLokasi({ periode }) {
           { l: 'HM', k: 'hm', jenis: 'angka', pecahan: 1, total: true },
           { l: 'KM', k: 'km', jenis: 'angka', pecahan: 1, total: true },
           { l: 'Tenaga kerja (Rp)', k: 'tenaga', jenis: 'uang', total: true },
-          { l: 'Solar (Rp)', k: 'solar', jenis: 'uang', total: true },
-          { l: 'Servis (Rp)', k: 'servis', jenis: 'uang', total: true },
+          ...(tampilSolar ? [{ l: 'Solar (Rp)', k: 'solar', jenis: 'uang', total: true }] : []),
+          ...(tampilServis ? [{ l: 'Servis (Rp)', k: 'servis', jenis: 'uang', total: true }] : []),
           { l: 'Total (Rp)', k: 'total', jenis: 'uang', total: true },
         ], data, { kosong: `Belum ada biaya tercatat pada ${periode.judul()}.` }),
         el('p.bantuan', {
-          teks: 'Lokasi hanya diisi di Log Harian. Biaya solar & servis dibagi otomatis ke tiap lokasi '
-            + 'sebanding HM (atau KM) yang dijalankan unit itu di sana, jadi totalnya selalu sama dengan biaya aslinya. '
-            + 'Unit yang punya biaya tapi tidak ada log kerja masuk ke "(belum ada log kerja)".',
+          teks: 'Lokasi diambil dari Log Harian.' + (tampilSolar || tampilServis
+            ? ' Biaya unit yang tercatat dibagi menurut HM atau KM. Biaya unit tanpa log masuk ke "(belum ada log kerja)".'
+            : ''),
         }),
       ]),
     ]),
