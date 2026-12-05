@@ -13,7 +13,8 @@ import {payrollLedger,payrollWorkers,operatorPayroll} from './payroll-model.js';
 // HK selalu masuk; lembur/premi hanya yang di-acc). Hanya untuk admin semua-divisi.
 
 import * as D from './data.js';
-import { bolehUnduhPayrollBca } from './pengguna.js';
+import { unduhDetailInput } from './detail-input-payroll.js';
+import { bolehUnduhDetailInput, bolehUnduhPayrollBca } from './pengguna.js';
 import { susunTemplateBca, unduhTemplateBca } from './export-payroll-bca.js';
 import { unduhXlsx, S } from './xlsx-tulis.js';
 import { el, pesan, panel, isian } from './ui.js';
@@ -354,8 +355,10 @@ export async function unduhPayrollBca(dari, sampai, options = {}) {
 
 // ---------------------------------------------------------------- tombol
 /** Dialog pilih periode lalu unduh. Dipanggil dari halaman Payroll. */
-export function dialogRekapGaji(periode, bca = false) {
-  if (bca && !bolehUnduhPayrollBca()) return;
+export function dialogRekapGaji(periode, jenis = 'rekap') {
+  const bca = jenis === 'bca';
+  const detail = jenis === 'detail';
+  if ((bca && !bolehUnduhPayrollBca()) || (detail && !bolehUnduhDetailInput())) return;
   const b = String(periode.bulan).padStart(2, '0');
   const dd = (n) => String(n).padStart(2, '0');
   const akhirBulan = new Date(periode.tahun, periode.bulan, 0).getDate();
@@ -408,8 +411,9 @@ export function dialogRekapGaji(periode, bca = false) {
     );
     daftarDilewati.hidden = false;
   };
-  const p = panel(bca ? 'Unduh Payroll BCA' : 'Unduh Rekap Gaji (Excel)', el('div', {}, [
-    el('p', { teks: bca ? 'Pilih periode gaji. Excel akan diisi dari nama, rekening, dan total gaji pada Summary Pembayaran.' : 'Berisi 8 lembar: summary pembayaran, jobdesk, lampiran per divisi, '
+  const judul = bca ? 'Payroll BCA' : detail ? 'Detail Input Payroll' : 'Rekap Gaji (Excel)';
+  const p = panel(`Unduh ${judul}`, el('div', {}, [
+    el('p', { teks: bca ? 'Pilih periode gaji. Excel akan diisi dari nama, rekening, dan total gaji pada Summary Pembayaran.' : detail ? 'Unduh ringkasan pekerjaan, nama dan pekerjaan, serta rincian input harian.' : 'Berisi 8 lembar: summary pembayaran, jobdesk, lampiran per divisi, '
       + 'detail harian (normal/lembur/premi), lembar penjualan kosong, dan peringatan HK. '
       + 'Lembur & premi yang belum di-acc TIDAK ikut dihitung. CSV sama dengan payroll yang tampil; Excel menggabungkan payroll aktif dan operator. Lembar Peringatan HK memuat audit subtotal masing-masing dan total gabungan.' }),
     el('div.baris-isian', {}, [
@@ -444,11 +448,13 @@ export function dialogRekapGaji(periode, bca = false) {
               return;
             }
             if (!hasil.baris.length) throw new Error('Tidak ada gaji pada periode ini.');
+          } else if (detail) {
+            await unduhDetailInput(dari, sampai);
           } else {
             await unduhRekapGaji(dari, sampai);
           }
           p.tutup();
-          pesan(`${bca ? 'Template Payroll BCA' : 'Rekap gaji'} ${dari} s/d ${sampai} terunduh.`, 'sukses', 6);
+          pesan(`${judul} ${dari} s/d ${sampai} terunduh.`, 'sukses', 6);
         } catch (err) {
           e.target.disabled = false; e.target.textContent = 'Unduh';
           pesan(`Gagal menyusun rekap: ${err.message}`, 'awas', 8);

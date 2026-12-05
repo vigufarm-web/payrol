@@ -333,20 +333,28 @@ function unduhCsv(namaFile, kolom, data) {
 function tombolUnduhPayrollBca(periode) {
   return el('button.tombol-samar.tombol-kecil', {
     type: 'button', teks: 'Unduh Payroll BCA',
-    onclick: () => dialogRekapGaji(periode, true),
+    onclick: () => dialogRekapGaji(periode, 'bca'),
+  });
+}
+
+function tombolUnduhDetailInput(periode) {
+  return el('button.tombol-samar.tombol-kecil', {
+    type: 'button', teks: 'Unduh Detail Input',
+    onclick: () => dialogRekapGaji(periode, 'detail'),
   });
 }
 
 export function halamanPayroll({ periode }) {
   if (!P.bolehLihatRincianPayroll()) {
-    if (!P.bolehUnduhPayrollBca()) return el('section', {}, ['Akun ini tidak memiliki akses Payroll.']);
+    if (!P.bolehHalaman('payroll')) return el('section', {}, ['Akun ini tidak memiliki akses Payroll.']);
     return el('section.lembar', {}, [
       el('div.lembar-kepala', {}, [
-        el('h2', { teks: 'Unduh Payroll BCA' }),
-        tombolUnduhPayrollBca(periode),
+        el('h2', { teks: P.bolehUnduhPayrollBca() ? 'Unduh Payroll BCA' : 'Laporan Input Payroll' }),
+        P.bolehUnduhPayrollBca() ? tombolUnduhPayrollBca(periode) : null,
+        P.bolehUnduhDetailInput() ? tombolUnduhDetailInput(periode) : null,
       ]),
       el('div.lembar-isi', {}, [
-        el('p.bantuan', { teks: 'Pilih periode gaji untuk mengunduh template BCA semua divisi.' }),
+        el('p.bantuan', { teks: 'Pilih periode gaji untuk mengunduh laporan.' }),
       ]),
     ]);
   }
@@ -400,6 +408,7 @@ export function halamanPayroll({ periode }) {
           onclick: () => dialogRekapGaji(periode),
         }) : null,
         P.bolehUnduhPayrollBca() ? tombolUnduhPayrollBca(periode) : null,
+        P.bolehUnduhDetailInput() ? tombolUnduhDetailInput(periode) : null,
         el('button.tombol-samar', { type: 'button', teks: 'Cetak', onclick: () => window.print() }),
       ]),
       el('div.lembar-isi', {}, [
