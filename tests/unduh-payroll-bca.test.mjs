@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFile } from 'node:fs/promises';
 import { fixture, alat } from './payroll-fixture.mjs';
 
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
@@ -34,7 +35,9 @@ function dataPeriode(hari, pokokA) {
   return { data, alatData: operator };
 }
 
-function kotakUnduhan(t) {
+async function kotakUnduhan(t) {
+  const template = await readFile(new URL('../templates/Template_Payroll_BCA.xlsx', import.meta.url));
+  t.mock.method(globalThis, 'fetch', async () => new Response(template));
   let klik;
   let blob;
   const a = { click: () => { klik = a.download; }, remove() {} };
@@ -71,7 +74,7 @@ function transaksi(xml) {
   const angkaAtauTeks = (row, ref) => row.match(
     new RegExp(`<c r="${ref}"[^>]*>(?:<v>([^<]*)</v>|<is><t[^>]*>([^<]*)</t></is>)</c>`),
   )?.slice(1).find((x) => x != null);
-  return [...xml.matchAll(/<row r="(\d+)">([\s\S]*?)<\/row>/g)].slice(1).map(([,i,row]) => ({
+  return [...xml.matchAll(/<row r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)].slice(1).map(([,i,row]) => ({
     id: angkaAtauTeks(row, 'B' + i),
     rek: angkaAtauTeks(row, 'E' + i),
     nama: angkaAtauTeks(row, 'F' + i),
@@ -80,7 +83,7 @@ function transaksi(xml) {
 }
 
 test('unduhan BCA lima periode cocok per rekening dengan rekap dan angka independently expected', async (t) => {
-  const tangkap = kotakUnduhan(t);
+  const tangkap = await kotakUnduhan(t);
   const ids = new Set();
   for (const [hari, dari, sampai, pokok, jumlah] of cases) {
     const { data, alatData } = dataPeriode(hari, pokok);
@@ -114,13 +117,19 @@ test('unduhan BCA lima periode cocok per rekening dengan rekap dan angka indepen
   assert.equal(ids.size, 15);
 });
 
-test('unduhan BCA tidak menghasilkan file bila periode kosong atau data rekening bermasalah', async (t) => {
-  const tangkap = kotakUnduhan(t);
+test('periode kosong tidak mengunduh; rekening kosong dikeluarkan tanpa menahan transfer valid', async (t) => {
+  const tangkap = await kotakUnduhan(t);
   const { data, alatData } = dataPeriode('2026-11-30', 130000);
   D.state.data = data;
   D.state.aplikasi = 'PayrollHK';
-  await assert.rejects(unduhPayrollBca('2026-11-01','2026-11-15',{ alatData }), /Tidak ada gaji/);
-  data.tabel.employees[0].rekening = '';
-  await assert.rejects(unduhPayrollBca('2026-11-16','2026-11-30',{ alatData }), /harus 10 digit/);
+  const kosong = await unduhPayrollBca('2026-11-01', '2026-11-15', { alatData });
+  assert.equal(kosong.baris.length, 0);
   assert.equal(tangkap().blob, undefined);
+  data.tabel.employees[0].rekening = '';
+  const hasil = await unduhPayrollBca('2026-11-16', '2026-11-30', { alatData });
+  assert.deepEqual(hasil.dilewati, [{ nama: 'UJI A', jumlah: 230000, alasan: 'Rekening BCA kosong atau belum 10 digit' }]);
+  const isi = transaksi(await isiData(tangkap().blob));
+  assert.equal(isi.length, 2);
+  assert.equal(isi.reduce((n, r) => n + r.nilai, 0), 365000);
+  assert.ok(isi.every((r) => r.rek !== employeeAccounts[0]));
 });

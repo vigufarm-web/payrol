@@ -1,5 +1,5 @@
-import { GAYA } from './xlsx-tulis.js';
-import { kepalaBca, legendaBca } from './template-payroll-bca.js';
+import { bukaIsiZip } from './xlsx.js';
+import { buatZip, unduhBerkasXlsx } from './xlsx-tulis.js';
 
 function bankBca(bank) {
   return ['BCA', 'BANK BCA', 'BANK CENTRAL ASIA', 'PT BANK CENTRAL ASIA TBK']
@@ -14,45 +14,71 @@ async function idTransaksi(dari, sampai, identity) {
 }
 
 export async function susunTemplateBca(orang, dari, sampai) {
-  const baris = [kepalaBca.map((v) => ({ v }))];
-  const rekening = new Set();
+  const akunAktif = orang.filter((o) => o.gaji + o.tambahan !== 0).map((o) => ({
+    ...o,
+    nama: String(o.nama ?? '').trim(),
+    rek: String(o.rekeningAsli ?? o.rek ?? '').replace(/[\s-]/g, ''),
+    jumlah: Math.round((o.gaji + o.tambahan) * 100) / 100,
+  }));
+  const hitungRekening = new Map();
+  for (const { rek } of akunAktif) {
+    if (rek) hitungRekening.set(rek, (hitungRekening.get(rek) || 0) + 1);
+  }
+
+  const baris = [];
+  const dilewati = [];
   const ids = new Set();
-  const masalah = [];
-  for (const o of orang) {
-    const jumlah = o.gaji + o.tambahan;
-    if (jumlah === 0) continue;
-    const nama = String(o.nama ?? '').trim();
-    const rek = String(o.rekeningAsli ?? o.rek ?? '').replace(/[\s-]/g, '');
-    const label = nama || o.identity;
-    if (!nama || nama.length > 70 || nama.startsWith('#') || /[\x00-\x1f]/.test(nama)) masalah.push(`${label}: nama penerima belum valid.`);
-    else if (!bankBca(o.bank)) masalah.push(`${label}: bank belum tercatat sebagai BCA.`);
-    else if (!/^\d{10}$/.test(rek)) masalah.push(`${label}: rekening BCA harus 10 digit.`);
-    else if (!Number.isFinite(jumlah) || jumlah <= 0 || jumlah >= 1e13) masalah.push(`${label}: nominal tidak valid.`);
-    else if (rekening.has(rek)) masalah.push(`${label}: rekening dipakai lebih dari satu karyawan.`);
-    else {
-      const id = await idTransaksi(dari, sampai, o.identity);
-      if (ids.has(id)) {
-        masalah.push(`${label}: ID transaksi ganda.`);
-        continue;
-      }
-      rekening.add(rek);
-      ids.add(id);
-      baris.push([
-        { v: baris.length }, { v: id }, { v: 'BCA' }, null,
-        { v: rek }, { v: nama }, { v: Math.round(jumlah * 100) / 100, g: GAYA.desimalDua },
-        null, null, null, null, null, null,
-      ]);
+  for (const o of akunAktif) {
+    const { nama, rek, jumlah } = o;
+    let alasan;
+    if (!nama || nama.length > 70 || nama.startsWith('#') || /[\x00-\x1f]/.test(nama)) alasan = 'Nama penerima belum valid';
+    else if (!/^\d{10}$/.test(rek)) alasan = 'Rekening BCA kosong atau belum 10 digit';
+    else if (!bankBca(o.bank)) alasan = 'Bank belum tercatat sebagai BCA';
+    else if (!Number.isFinite(jumlah) || jumlah <= 0 || jumlah >= 1e13) alasan = 'Nominal tidak valid';
+    else if (hitungRekening.get(rek) > 1) alasan = 'Rekening dipakai lebih dari satu karyawan';
+
+    if (alasan) {
+      dilewati.push({ nama: nama || o.identity, jumlah, alasan });
+      continue;
     }
+    const id = await idTransaksi(dari, sampai, o.identity);
+    if (ids.has(id)) throw new Error('Ada ID transaksi ganda. Unduhan dibatalkan.');
+    ids.add(id);
+    baris.push({ id, rek, nama, jumlah });
   }
-  if (masalah.length) {
-    const sisa = masalah.length > 5 ? ` (+${masalah.length - 5} lainnya)` : '';
-    throw new Error(`Periksa master karyawan: ${masalah.slice(0, 5).join(' ')}${sisa}`);
-  }
-  if (baris.length === 1) throw new Error('Tidak ada gaji yang perlu ditransfer pada periode ini.');
-  return [
-    { nama: 'Data', baris, lebar: [6, 20, 15, 17, 22, 32, 18, 15, 18, 25, 22, 20, 22] },
-    { nama: 'Legend', baris: legendaBca.map((r) => r.map((v) => v == null ? null : { v })),
-      lebar: [28, 80, 22, 5, 23, 48] },
-    { nama: 'Sheet3', baris: [] },
-  ];
+  return { baris, dilewati };
+}
+
+const templateBca = new URL('../templates/Template_Payroll_BCA.xlsx', import.meta.url);
+const escXml = (value) => String(value).replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
+function xmlTransaksiBca(baris) {
+  return baris.map(({ id, rek, nama, jumlah }, i) => {
+    const n = i + 2;
+    const teks = (kolom, nilai, gaya = '') =>
+      `<c r="${kolom}${n}"${gaya} t="inlineStr"><is><t>${escXml(nilai)}</t></is></c>`;
+    return `<row r="${n}"><c r="A${n}" s="20"><v>${i + 1}</v></c>`
+      + teks('B', id, ' s="22"') + teks('C', 'BCA', ' s="23"')
+      + `<c r="D${n}" s="27"/>`
+      + teks('E', rek, ' s="51"') + teks('F', nama)
+      + `<c r="G${n}" s="44"><v>${jumlah.toFixed(2)}</v></c></row>`;
+  }).join('');
+}
+
+export async function unduhTemplateBca(namaFile, baris) {
+  const res = await fetch(templateBca);
+  if (!res.ok) throw new Error('Template Payroll BCA tidak dapat dimuat.');
+  const berkas = await bukaIsiZip(new Uint8Array(await res.arrayBuffer()));
+  const lembar = berkas.find((x) => x.nama === 'xl/worksheets/sheet1.xml');
+  if (!lembar?.isi) throw new Error('Lembar Data tidak ditemukan pada template BCA.');
+
+  const xml = new TextDecoder().decode(lembar.isi);
+  const kepala = xml.match(/<sheetData>\s*(<row\b[^>]*\br="1"[^>]*>[\s\S]+?<\/row>)\s*<\/sheetData>/);
+  if (!kepala) throw new Error('Template BCA harus berisi hanya baris judul pada lembar Data.');
+  const rentang = `A1:M${baris.length + 1}`;
+  const hasil = xml.replace(kepala[0], () => `<sheetData>${kepala[1]}${xmlTransaksiBca(baris)}</sheetData>`)
+    .replace(/(<(?:dimension|autoFilter) ref=")A1:M1(")/g, `$1${rentang}$2`);
+  lembar.isi = new TextEncoder().encode(hasil);
+  unduhBerkasXlsx(namaFile, await buatZip(berkas));
 }

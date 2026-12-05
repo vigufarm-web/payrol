@@ -13,7 +13,7 @@ import {payrollLedger,payrollWorkers,operatorPayroll} from './payroll-model.js';
 // HK selalu masuk; lembur/premi hanya yang di-acc). Hanya untuk admin semua-divisi.
 
 import * as D from './data.js';
-import { susunTemplateBca } from './export-payroll-bca.js';
+import { susunTemplateBca, unduhTemplateBca } from './export-payroll-bca.js';
 import { unduhXlsx, S } from './xlsx-tulis.js';
 import { el, pesan, panel, isian } from './ui.js';
 
@@ -343,8 +343,11 @@ export async function unduhRekapGaji(dari, sampai) {
 
 export async function unduhPayrollBca(dari, sampai, options = {}) {
   const { baris } = await dataRekap(dari, sampai, options);
-  const template = await susunTemplateBca(ringkasPembayaran(baris), dari, sampai);
-  await unduhXlsx(`Payroll_BCA_${dari}_sd_${sampai}.xlsx`, template);
+  const hasil = await susunTemplateBca(ringkasPembayaran(baris), dari, sampai);
+  if (hasil.baris.length) {
+    await unduhTemplateBca(`Payroll_BCA_${dari}_sd_${sampai}.xlsx`, hasil.baris);
+  }
+  return hasil;
 }
 
 // ---------------------------------------------------------------- tombol
@@ -373,6 +376,35 @@ export function dialogRekapGaji(periode, bca = false) {
     type: 'button', teks: label,
     onclick: () => { inDari.value = dari; inSampai.value = sampai; hitungHari(); },
   });
+  const daftarDilewati = el('div', { hidden: true });
+  const formatRp = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 });
+  const tampilkanDilewati = ({ baris, dilewati }) => {
+    const total = baris.reduce((n, r) => n + r.jumlah, 0);
+    const list = dilewati.map(({ nama, jumlah, alasan }) =>
+      `${nama} | ${Number.isFinite(jumlah) ? formatRp.format(jumlah) : 'nominal belum valid'} | ${alasan}`).join(String.fromCharCode(10));
+    const catatanSalin = el('textarea', { rows: 7, readonly: true, 'aria-label': 'Daftar karyawan yang dilewati', style: 'width:100%' });
+    catatanSalin.value = list;
+    const salin = el('button.tombol-samar', {
+      type: 'button', teks: 'Salin daftar',
+      onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(list);
+          pesan('Daftar yang dilewati sudah disalin.', 'sukses', 4);
+        } catch {
+          catatanSalin.focus();
+          catatanSalin.select();
+          pesan('Tekan Ctrl+C untuk menyalin daftar.', 'awas', 5);
+        }
+      },
+    });
+    daftarDilewati.replaceChildren(
+      el('p', { teks: baris.length
+        ? `File BCA terunduh: ${baris.length} transaksi, total ${formatRp.format(total)}. ${dilewati.length} karyawan di bawah tidak dimasukkan.`
+        : 'Tidak ada transaksi yang valid untuk dibuat menjadi file BCA. Perbaiki data di bawah.' }),
+      catatanSalin, salin,
+    );
+    daftarDilewati.hidden = false;
+  };
   const p = panel(bca ? 'Unduh Payroll BCA' : 'Unduh Rekap Gaji (Excel)', el('div', {}, [
     el('p', { teks: bca ? 'Pilih periode gaji. Excel akan diisi dari nama, rekening, dan total gaji pada Summary Pembayaran.' : 'Berisi 8 lembar: summary pembayaran, jobdesk, lampiran per divisi, '
       + 'detail harian (normal/lembur/premi), lembar penjualan kosong, dan peringatan HK. '
@@ -382,6 +414,7 @@ export function dialogRekapGaji(periode, bca = false) {
       isian('Sampai tanggal *', inSampai),
     ]),
     catatan,
+    bca ? daftarDilewati : null,
     el('label', { style: 'display:block;font-size:.85rem;font-weight:600;margin:.6rem 0 .3rem',
       teks: 'Pintasan periode' }),
     el('div', { style: 'display:flex;flex-wrap:wrap;gap:.4rem' }, [
@@ -398,7 +431,19 @@ export function dialogRekapGaji(periode, bca = false) {
         if (!dari || !sampai || sampai < dari) { hitungHari(); return; }
         e.target.disabled = true; e.target.textContent = 'Menyusun…';
         try {
-          await (bca ? unduhPayrollBca : unduhRekapGaji)(dari, sampai);
+          if (bca) {
+            daftarDilewati.hidden = true;
+            const hasil = await unduhPayrollBca(dari, sampai);
+            if (hasil.dilewati.length) {
+              tampilkanDilewati(hasil);
+              e.target.disabled = false;
+              e.target.textContent = 'Unduh';
+              return;
+            }
+            if (!hasil.baris.length) throw new Error('Tidak ada gaji pada periode ini.');
+          } else {
+            await unduhRekapGaji(dari, sampai);
+          }
           p.tutup();
           pesan(`${bca ? 'Template Payroll BCA' : 'Rekap gaji'} ${dari} s/d ${sampai} terunduh.`, 'sukses', 6);
         } catch (err) {

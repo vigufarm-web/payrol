@@ -10,21 +10,24 @@ const orang = [
 ];
 
 test('ekspor BCA menjaga pasangan rekening, nama dan nominal dalam kolom E–G', async () => {
-  const [data] = await susunTemplateBca(orang, dari, sampai);
-  assert.deepEqual(data.baris[0].slice(4, 7).map((c) => c.v), ['Credited Account', 'Receiver Name', 'Amount']);
-  assert.deepEqual(data.baris.slice(1).map((r) => r.slice(4, 7).map((c) => c.v)), [
+  const { baris: data } = await susunTemplateBca(orang, dari, sampai);
+  assert.deepEqual(data.map(({ rek, nama, jumlah }) => [rek, nama, jumlah]), [
     ['0012345678', 'Pekerja A', 105000],
     ['0012345679', 'Pekerja B', 77000],
   ]);
-  const [ulang] = await susunTemplateBca(orang.toReversed(), dari, sampai);
-  assert.match(data.baris[1][1].v, /^\d{18}$/);
-  assert.equal(data.baris[1][1].v, ulang.baris[2][1].v);
+  const { baris: ulang } = await susunTemplateBca(orang.toReversed(), dari, sampai);
+  assert.match(data[0].id, /^\d{18}$/);
+  assert.equal(data[0].id, ulang[1].id);
 });
 
-test('ekspor BCA menolak rekening ganda atau rekening yang belum valid', async () => {
-  await assert.rejects(
-    susunTemplateBca([orang[0], { ...orang[1], rek: orang[0].rek }], dari, sampai),
-    /dipakai lebih dari satu karyawan/,
-  );
-  await assert.rejects(susunTemplateBca([{ ...orang[0], rek: '' }], dari, sampai), /harus 10 digit/);
+test('ekspor melewatkan dan merinci rekening kosong serta semua pemilik rekening ganda', async () => {
+  const hasil = await susunTemplateBca([
+    orang[0], { ...orang[1], rek: orang[0].rek },
+    { ...orang[0], identity: 'p3', nama: 'Pekerja C', rek: '' },
+    { ...orang[1], identity: 'p4', nama: 'Pekerja D' },
+  ], dari, sampai);
+  assert.deepEqual(hasil.baris.map((r) => r.nama), ['Pekerja D']);
+  assert.deepEqual(hasil.dilewati.map((r) => r.nama), ['Pekerja A', 'Pekerja B', 'Pekerja C']);
+  assert.match(hasil.dilewati[0].alasan, /lebih dari satu/);
+  assert.match(hasil.dilewati[2].alasan, /belum 10 digit/);
 });
