@@ -425,6 +425,10 @@ export function halamanLaporanKebun({ periode, gambar, hak }) {
         el('div.lembar-kepala', {}, [
           el('h2', { teks: `${divisi.nama_divisi} — ${r.label}` }),
           kepala ? el('span.lencana-mode', { teks: `Kepala kebun: ${kepala}` }) : null,
+          hak?.unduhBca?.() ? el('button.tombol-samar.tombol-kecil', {
+            type: 'button', teks: 'Unduh Payroll BCA (semua divisi)',
+            onclick: async () => (await import('./rekap-gaji.js')).dialogRekapGaji(periode, true),
+          }) : null,
           el('button.tombol-samar.tombol-kecil', { type: 'button', teks: 'Cetak', onclick: () => window.print() }),
         ]),
         el('dl.angka-utama', {}, [

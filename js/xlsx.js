@@ -41,7 +41,7 @@ function daftarIsiZip(u8) {
   return isi;
 }
 
-async function bacaBerkasZip(u8, daftar, nama) {
+async function bacaBinerZip(u8, daftar, nama) {
   const e = daftar.get(nama);
   if (!e) return null;
   const v = dv(u8);
@@ -51,10 +51,22 @@ async function bacaBerkasZip(u8, daftar, nama) {
   const mulai = e.offsetLokal + 30 + panjangNama + panjangExtra;
   const potong = u8.subarray(mulai, mulai + e.ukuranPadat);
 
-  if (e.metode === 0) return new TextDecoder().decode(potong);   // tidak dipadatkan
+  if (e.metode === 0) return potong;   // tidak dipadatkan
   if (e.metode !== 8) throw new Error('Isi berkas Excel memakai pemadatan yang tidak dikenal.');
   const aliran = new Blob([potong]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new TextDecoder().decode(await new Response(aliran).arrayBuffer());
+  return new Uint8Array(await new Response(aliran).arrayBuffer());
+}
+
+async function bacaBerkasZip(u8, daftar, nama) {
+  const isi = await bacaBinerZip(u8, daftar, nama);
+  return isi === null ? null : new TextDecoder().decode(isi);
+}
+
+export async function bukaIsiZip(u8) {
+  const daftar = daftarIsiZip(u8);
+  return Promise.all([...daftar.keys()].map(async (nama) => ({
+    nama, isi: await bacaBinerZip(u8, daftar, nama),
+  })));
 }
 
 // --------------------------------------------------------------- Excel

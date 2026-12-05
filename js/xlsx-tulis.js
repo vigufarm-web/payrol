@@ -158,7 +158,7 @@ async function deflate(b) {
   return keluar;
 }
 
-async function buatZip(berkas) {   // berkas: [{ nama, isi: Uint8Array }]
+export async function buatZip(berkas) {   // berkas: [{ nama, isi: Uint8Array }]
   const bagian = []; const pusat = []; let offset = 0;
   const u16 = (n) => [n & 255, (n >> 8) & 255];
   const u32 = (n) => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
@@ -222,7 +222,10 @@ ${daftarSheet.map((s) => `<Relationship Id="rIdS${s.id}" Type="http://schemas.op
 }
 
 export async function unduhXlsx(namaFile, sheets) {
-  const isi = await buatXlsx(sheets);
+  unduhBerkasXlsx(namaFile, await buatXlsx(sheets));
+}
+
+export function unduhBerkasXlsx(namaFile, isi) {
   const url = URL.createObjectURL(new Blob([isi], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   const a = document.createElement('a');

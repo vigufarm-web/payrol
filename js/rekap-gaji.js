@@ -13,6 +13,8 @@ import {payrollLedger,payrollWorkers,operatorPayroll} from './payroll-model.js';
 // HK selalu masuk; lembur/premi hanya yang di-acc). Hanya untuk admin semua-divisi.
 
 import * as D from './data.js';
+import { bolehUnduhPayrollBca } from './pengguna.js';
+import { susunTemplateBca, unduhTemplateBca } from './export-payroll-bca.js';
 import { unduhXlsx, S } from './xlsx-tulis.js';
 import { el, pesan, panel, isian } from './ui.js';
 
@@ -52,10 +54,10 @@ export async function dataRekap(dari, sampai, {alatData}={}) {
   const namaDiv = new Map(D.baris('divisions').map((d) => [Number(d.id), d.nama_divisi]));
 
   const orang = new Map();     // "divisi|id" -> baris orang
-  const ambil = (divisi, kunciId, nama, rek) => {
+  const ambil = (divisi, kunciId, nama, rek, bank) => {
     const k = `${divisi}|${kunciId}`;
     if (!orang.has(k)) {
-      orang.set(k, { identity:kunciId, divisi, nama, rek: rapiRek(rek) || 'norekening',
+      orang.set(k, { identity:kunciId, divisi, nama, rek: rapiRek(rek) || 'norekening', rekeningAsli: rek, bank,
         hk: 0, gaji: 0, tambahan: 0, normal: {}, lembur: {}, premi: {} });
     }
     return orang.get(k);
@@ -75,7 +77,7 @@ export async function dataRekap(dari, sampai, {alatData}={}) {
   };
 
   for(const r of payrollLedger(D.state.data,dari,sampai)){
-    const e=D.cari('employees',r.employee_id),div=namaDiv.get(Number(r.division_id))||`#${r.division_id}`,o=ambil(div,`p${r.employee_id}`,e?.nama||`#${r.employee_id}`,e?.rekening),normal=['hk','borongan'].includes(r.type),kantong=normal?'normal':r.type;
+    const e=D.cari('employees',r.employee_id),div=namaDiv.get(Number(r.division_id))||`#${r.division_id}`,o=ambil(div,`p${r.employee_id}`,e?.nama||`#${r.employee_id}`,e?.rekening,e?.bank),normal=['hk','borongan'].includes(r.type),kantong=normal?'normal':r.type;
     o.hk+=r.hk;if(normal)o.gaji+=r.amount;else o.tambahan+=r.amount;
     o[kantong][r.tanggal]=(o[kantong][r.tanggal]||0)+r.amount;
     const label=r.type==='hk'?(r.job||D.labelRef('job_types',r.job_type_id)):r.type==='borongan'?'Borongan':r.keterangan_manual||D.labelRef('wage_components',r.wage_component_id),j=job(div,label);
@@ -97,7 +99,7 @@ export async function dataRekap(dari, sampai, {alatData}={}) {
     for (const r of alat.tabel.work_logs) {
       if (!dalam(r)) continue;
       const o0 = op.get(Number(r.operator_id));
-      const o = ambil(DIV, `a${r.operator_id}`, o0?.nama || `Operator #${r.operator_id}`, o0?.no_rekening);
+      const o = ambil(DIV, `a${r.operator_id}`, o0?.nama || `Operator #${r.operator_id}`, o0?.no_rekening, o0?.bank);
       const tambahanSah = acc(r.id);
       const pokok=(Number(r.hk)||0)*(Number(o0?.tarif_harian)||0);
       const premi = tambahanSah ? (Number(r.premi) || 0) : 0;
@@ -151,18 +153,21 @@ const kepalaLaporan = (judulKecil, dari, sampai, lebarKolom) => {
   };
 };
 
-export async function susunRekap(dari, sampai, options={}) {
-  const { audit, baris, jobdesk, labelKegiatan, peringatan, batas, alatTerbaca, tanggal } = await dataRekap(dari, sampai, options);
-
-  // ---- 1. Summary Pembayaran: gabungkan ID pekerja stabil lintas divisi; nama sama tidak digabung tanpa bukti
+function ringkasPembayaran(baris) {
   const perOrang = new Map();
   for (const b of baris) {
     const k = b.identity;
-    if (!perOrang.has(k)) perOrang.set(k, { nama: b.nama, rek: b.rek, hk: 0, gaji: 0, tambahan: 0 });
+    if (!perOrang.has(k)) perOrang.set(k, { identity: k, nama: b.nama, rek: b.rek, rekeningAsli: b.rekeningAsli, bank: b.bank, hk: 0, gaji: 0, tambahan: 0 });
     const o = perOrang.get(k);
     o.hk += b.hk; o.gaji += b.gaji; o.tambahan += b.tambahan;
   }
-  const urut = [...perOrang.values()].sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+  return [...perOrang.values()].sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
+}
+
+export async function susunRekap(dari, sampai, options={}) {
+  const { audit, baris, jobdesk, labelKegiatan, peringatan, batas, alatTerbaca, tanggal } = await dataRekap(dari, sampai, options);
+
+  const urut = ringkasPembayaran(baris);
   const s1 = kepalaLaporan('SUMMARY PEMBAYARAN TENAGA KERJA', dari, sampai, 7);
   s1.nama = 'Summary Pembayaran';
   s1.lebar = [5, 30, 15, 7, 14, 16, 15];
@@ -337,9 +342,20 @@ export async function unduhRekapGaji(dari, sampai) {
   await unduhXlsx(`Rekap_Gaji_${dari}_sd_${sampai}.xlsx`, sheets);
 }
 
+export async function unduhPayrollBca(dari, sampai, options = {}) {
+  if (!bolehUnduhPayrollBca()) throw new Error('Akun ini tidak memiliki hak unduh Payroll BCA.');
+  const { baris } = await dataRekap(dari, sampai, options);
+  const hasil = await susunTemplateBca(ringkasPembayaran(baris), dari, sampai);
+  if (hasil.baris.length) {
+    await unduhTemplateBca(`Payroll_BCA_${dari}_sd_${sampai}.xlsx`, hasil.baris);
+  }
+  return hasil;
+}
+
 // ---------------------------------------------------------------- tombol
 /** Dialog pilih periode lalu unduh. Dipanggil dari halaman Payroll. */
-export function dialogRekapGaji(periode) {
+export function dialogRekapGaji(periode, bca = false) {
+  if (bca && !bolehUnduhPayrollBca()) return;
   const b = String(periode.bulan).padStart(2, '0');
   const dd = (n) => String(n).padStart(2, '0');
   const akhirBulan = new Date(periode.tahun, periode.bulan, 0).getDate();
@@ -363,8 +379,37 @@ export function dialogRekapGaji(periode) {
     type: 'button', teks: label,
     onclick: () => { inDari.value = dari; inSampai.value = sampai; hitungHari(); },
   });
-  const p = panel('Unduh Rekap Gaji (Excel)', el('div', {}, [
-    el('p', { teks: 'Berisi 8 lembar: summary pembayaran, jobdesk, lampiran per divisi, '
+  const daftarDilewati = el('div', { hidden: true });
+  const formatRp = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 2 });
+  const tampilkanDilewati = ({ baris, dilewati }) => {
+    const total = baris.reduce((n, r) => n + r.jumlah, 0);
+    const list = dilewati.map(({ nama, jumlah, alasan }) =>
+      `${nama} | ${Number.isFinite(jumlah) ? formatRp.format(jumlah) : 'nominal belum valid'} | ${alasan}`).join(String.fromCharCode(10));
+    const catatanSalin = el('textarea', { rows: 7, readonly: true, 'aria-label': 'Daftar karyawan yang dilewati', style: 'width:100%' });
+    catatanSalin.value = list;
+    const salin = el('button.tombol-samar', {
+      type: 'button', teks: 'Salin daftar',
+      onclick: async () => {
+        try {
+          await navigator.clipboard.writeText(list);
+          pesan('Daftar yang dilewati sudah disalin.', 'sukses', 4);
+        } catch {
+          catatanSalin.focus();
+          catatanSalin.select();
+          pesan('Tekan Ctrl+C untuk menyalin daftar.', 'awas', 5);
+        }
+      },
+    });
+    daftarDilewati.replaceChildren(
+      el('p', { teks: baris.length
+        ? `File BCA terunduh: ${baris.length} transaksi, total ${formatRp.format(total)}. ${dilewati.length} karyawan di bawah tidak dimasukkan.`
+        : 'Tidak ada transaksi yang valid untuk dibuat menjadi file BCA. Perbaiki data di bawah.' }),
+      catatanSalin, salin,
+    );
+    daftarDilewati.hidden = false;
+  };
+  const p = panel(bca ? 'Unduh Payroll BCA' : 'Unduh Rekap Gaji (Excel)', el('div', {}, [
+    el('p', { teks: bca ? 'Pilih periode gaji. Excel akan diisi dari nama, rekening, dan total gaji pada Summary Pembayaran.' : 'Berisi 8 lembar: summary pembayaran, jobdesk, lampiran per divisi, '
       + 'detail harian (normal/lembur/premi), lembar penjualan kosong, dan peringatan HK. '
       + 'Lembur & premi yang belum di-acc TIDAK ikut dihitung. CSV sama dengan payroll yang tampil; Excel menggabungkan payroll aktif dan operator. Lembar Peringatan HK memuat audit subtotal masing-masing dan total gabungan.' }),
     el('div.baris-isian', {}, [
@@ -372,6 +417,7 @@ export function dialogRekapGaji(periode) {
       isian('Sampai tanggal *', inSampai),
     ]),
     catatan,
+    bca ? daftarDilewati : null,
     el('label', { style: 'display:block;font-size:.85rem;font-weight:600;margin:.6rem 0 .3rem',
       teks: 'Pintasan periode' }),
     el('div', { style: 'display:flex;flex-wrap:wrap;gap:.4rem' }, [
@@ -388,9 +434,21 @@ export function dialogRekapGaji(periode) {
         if (!dari || !sampai || sampai < dari) { hitungHari(); return; }
         e.target.disabled = true; e.target.textContent = 'Menyusun…';
         try {
-          await unduhRekapGaji(dari, sampai);
+          if (bca) {
+            daftarDilewati.hidden = true;
+            const hasil = await unduhPayrollBca(dari, sampai);
+            if (hasil.dilewati.length) {
+              tampilkanDilewati(hasil);
+              e.target.disabled = false;
+              e.target.textContent = 'Unduh';
+              return;
+            }
+            if (!hasil.baris.length) throw new Error('Tidak ada gaji pada periode ini.');
+          } else {
+            await unduhRekapGaji(dari, sampai);
+          }
           p.tutup();
-          pesan(`Rekap gaji ${dari} s/d ${sampai} terunduh.`, 'sukses', 6);
+          pesan(`${bca ? 'Template Payroll BCA' : 'Rekap gaji'} ${dari} s/d ${sampai} terunduh.`, 'sukses', 6);
         } catch (err) {
           e.target.disabled = false; e.target.textContent = 'Unduh';
           pesan(`Gagal menyusun rekap: ${err.message}`, 'awas', 8);

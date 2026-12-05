@@ -41,6 +41,7 @@ export const HAK = [
   ['laporan', 'Lihat Laporan Kebun', 'Laporan biaya operasional kebunnya sendiri terhadap target'],
   ['upah', 'Lihat rincian upah', 'Halaman Payroll & Rekap — upah per pekerja dan biaya per blok/kegiatan. '
     + 'Tanpa hak ini, angka upah per orang tidak bisa dilihat'],
+  ['ekspor_bca', 'Unduh Payroll BCA', 'Unduh rekening dan gaji untuk semua divisi Payroll Operasional. Cakupan semua divisi wajib.'],
   ['batal', 'Batalkan persetujuan', 'Boleh membatalkan lembur/premi/log yang telanjur di-acc (kembali jadi menunggu)'],
   ['blok', 'Kelola blok & lahan', 'Admin blok lahan: menambah/mengubah master Blok — nama, luas (ha), divisi, aktif'],
 ];
@@ -151,6 +152,15 @@ export const bolehRevisi = () => punyaHak('revisi');
 export const bolehSetuju = () => punyaHak('setuju');
 export const bolehLaporan = () => punyaHak('laporan');
 export const bolehBatal = () => punyaHak('batal');
+
+export function bolehUnduhPayrollBca() {
+  if (D.state.path !== BAGIAN_INDUK) return false;
+  if (!adaPengguna()) return true;
+  const p = siapa();
+  return p?.admin === true || (
+    p?.hak?.ekspor_bca === true && aksesEntry(p)?.divisi === 'semua'
+  );
+}
 
 /** Kepala divisi murni: boleh monitor/acc tapi tidak menginput — menunya diringkas. */
 export function hanyaKepala() {
