@@ -341,8 +341,8 @@ export async function unduhRekapGaji(dari, sampai) {
   await unduhXlsx(`Rekap_Gaji_${dari}_sd_${sampai}.xlsx`, sheets);
 }
 
-export async function unduhPayrollBca(dari, sampai) {
-  const { baris } = await dataRekap(dari, sampai);
+export async function unduhPayrollBca(dari, sampai, options = {}) {
+  const { baris } = await dataRekap(dari, sampai, options);
   const template = await susunTemplateBca(ringkasPembayaran(baris), dari, sampai);
   await unduhXlsx(`Payroll_BCA_${dari}_sd_${sampai}.xlsx`, template);
 }
