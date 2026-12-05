@@ -599,6 +599,7 @@ export function gambar() {
     pengaturanAplikasi: {autoSimpanAktif,setAutoSimpan,autoMuatAktif,setAutoMuat},
     hak: {
       setuju: P.bolehSetuju, divisi: P.divisiBoleh, master: P.bolehMaster, batal: P.bolehBatal,
+      unduhBca: P.bolehUnduhPayrollBca,
       // admin penuh — dipakai alat yang menyentuh data semua divisi sekaligus
       admin: P.bolehMonitorSemua,
       // "Kelola blok & lahan" = admin blok untuk SELURUH kebun, bukan hanya

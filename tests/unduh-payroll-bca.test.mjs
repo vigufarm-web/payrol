@@ -89,6 +89,7 @@ test('unduhan BCA lima periode cocok per rekening dengan rekap dan angka indepen
     const { data, alatData } = dataPeriode(hari, pokok);
     D.state.data = data;
     D.state.aplikasi = 'PayrollHK';
+    D.state.path = 'data/payroll.json';
     const rekap = await susunRekap(dari, sampai, { alatData });
     const summary = rekap[0].baris.filter((r) => typeof r[0]?.v === 'number');
     await unduhPayrollBca(dari, sampai, { alatData });
@@ -122,6 +123,7 @@ test('periode kosong tidak mengunduh; rekening kosong dikeluarkan tanpa menahan 
   const { data, alatData } = dataPeriode('2026-11-30', 130000);
   D.state.data = data;
   D.state.aplikasi = 'PayrollHK';
+    D.state.path = 'data/payroll.json';
   const kosong = await unduhPayrollBca('2026-11-01', '2026-11-15', { alatData });
   assert.equal(kosong.baris.length, 0);
   assert.equal(tangkap().blob, undefined);

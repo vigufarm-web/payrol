@@ -368,7 +368,7 @@ export function halamanPayroll({ periode }) {
           type: 'button', teks: 'Unduh Rekap Gaji (Excel)',
           onclick: () => dialogRekapGaji(periode),
         }) : null,
-        (!P.adaPengguna() || P.siapa()?.admin === true) ? el('button.tombol-samar.tombol-kecil', {
+        P.bolehUnduhPayrollBca() ? el('button.tombol-samar.tombol-kecil', {
           type: 'button', teks: 'Unduh Payroll BCA',
           onclick: () => dialogRekapGaji(periode, true),
         }) : null,

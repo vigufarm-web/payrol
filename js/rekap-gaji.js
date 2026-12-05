@@ -13,6 +13,7 @@ import {payrollLedger,payrollWorkers,operatorPayroll} from './payroll-model.js';
 // HK selalu masuk; lembur/premi hanya yang di-acc). Hanya untuk admin semua-divisi.
 
 import * as D from './data.js';
+import { bolehUnduhPayrollBca } from './pengguna.js';
 import { susunTemplateBca, unduhTemplateBca } from './export-payroll-bca.js';
 import { unduhXlsx, S } from './xlsx-tulis.js';
 import { el, pesan, panel, isian } from './ui.js';
@@ -342,6 +343,7 @@ export async function unduhRekapGaji(dari, sampai) {
 }
 
 export async function unduhPayrollBca(dari, sampai, options = {}) {
+  if (!bolehUnduhPayrollBca()) throw new Error('Akun ini tidak memiliki hak unduh Payroll BCA.');
   const { baris } = await dataRekap(dari, sampai, options);
   const hasil = await susunTemplateBca(ringkasPembayaran(baris), dari, sampai);
   if (hasil.baris.length) {
@@ -353,6 +355,7 @@ export async function unduhPayrollBca(dari, sampai, options = {}) {
 // ---------------------------------------------------------------- tombol
 /** Dialog pilih periode lalu unduh. Dipanggil dari halaman Payroll. */
 export function dialogRekapGaji(periode, bca = false) {
+  if (bca && !bolehUnduhPayrollBca()) return;
   const b = String(periode.bulan).padStart(2, '0');
   const dd = (n) => String(n).padStart(2, '0');
   const akhirBulan = new Date(periode.tahun, periode.bulan, 0).getDate();
