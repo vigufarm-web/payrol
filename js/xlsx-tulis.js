@@ -19,6 +19,7 @@ export const GAYA = {
   tanggal: 14,     // tanggal dd/mm/yyyy
   isianUang: 15,   // sel kosong siap diisi tangan (latar kuning muda)
   isianTeks: 16,
+  desimalDua: 18,
   catatan: 17,     // keterangan kecil miring
 };
 
@@ -105,7 +106,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <fill><patternFill patternType="solid"><fgColor rgb="FFFFF8DC"/></patternFill></fill></fills>
 <borders count="2"><border/><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="18">
+<cellXfs count="19">
 <xf/>
 <xf fontId="1" applyFont="1" applyAlignment="1"><alignment horizontal="left"/></xf>
 <xf fontId="3" applyFont="1"/>
@@ -124,6 +125,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="164" fillId="5" borderId="1" applyNumberFormat="1" applyFill="1" applyBorder="1"/>
 <xf fillId="5" borderId="1" applyFill="1" applyBorder="1"/>
 <xf fontId="5" applyFont="1"/>
+<xf numFmtId="2" applyNumberFormat="1"/>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
