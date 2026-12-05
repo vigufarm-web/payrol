@@ -91,8 +91,9 @@ export function halamanRingkasan({ periode }) {
   const isi = el('div');
   const gambarIsi = () => {
     const per = periodeParuh(periode);
-    taruh(kosongkan(isi), isiRingkasan(per));
-    tempelAlatBerat(isi, per);
+    const ringkasan = isiRingkasan(per);
+    taruh(kosongkan(isi), ringkasan);
+    tempelAlatBerat(isi, per, ringkasan);
   };
   taruh(wadah, pilihParuh(() => gambarIsi()), isi);
   gambarIsi();
@@ -106,7 +107,32 @@ export function halamanRingkasan({ periode }) {
  * angka payroll tidak boleh ikut gagal karenanya.
  */
 const JALUR_ALAT = 'data/alat-berat.json';
-async function tempelAlatBerat(tempat, per) {
+export function ringkasanOperatorAlat(alat, dari, sampai) {
+  const operator = operatorPayroll(alat, dari, sampai);
+  const hasil = {
+    upah: jumlah(operator, 'upah_harian') + jumlah(operator, 'upah_jam'),
+    premi: jumlah(operator, 'premi'),
+    total: jumlah(operator, 'total'),
+    barisUpah: 0, barisPremi: 0, hm: 0, km: 0, hk: 0, unit: new Set(),
+  };
+  const operatorAktif = new Set((alat.tabel.operators || [])
+    .filter((o) => !o.deleted_at && Number(o.tarif_harian))
+    .map((o) => Number(o.id)));
+  const nol = (v) => Number(v) || 0;
+  for (const r of alat.tabel.work_logs) {
+    if (r.deleted_at || r.tanggal < dari || r.tanggal > sampai) continue;
+    const acc = alat.web?.persetujuan?.work_logs?.[String(r.id)];
+    if (nol(r.hk) && operatorAktif.has(Number(r.operator_id))) hasil.barisUpah++;
+    if ((!acc || acc.status === 'disetujui') && nol(r.premi)) hasil.barisPremi++;
+    hasil.hm += Math.max(0, nol(r.hm_akhir) - nol(r.hm_awal));
+    hasil.km += Math.max(0, nol(r.km_akhir) - nol(r.km_awal));
+    hasil.hk += nol(r.hk);
+    hasil.unit.add(Number(r.unit_id));
+  }
+  return hasil;
+}
+
+async function tempelAlatBerat(tempat, per, ringkasan) {
   if (D.state.aplikasi !== 'PayrollHK') return;
   // Jangan meminta berkas yang memang tidak terdaftar di daftar.json —
   // permintaannya akan dijawab 404 dan mengotori log galat tanpa guna.
@@ -124,33 +150,11 @@ async function tempelAlatBerat(tempat, per) {
   }
 
   const [dari, sampai] = per.rentang();
-  const nol = (v) => Number(v) || 0;
-  const accAlat = (id) => {
-    const c = alat.web?.persetujuan?.work_logs?.[String(id)];
-    return !c || c.status === 'disetujui';
-  };
-  const op = new Map((alat.tabel.operators || []).map((o) => [Number(o.id), o]));
-  let upah = 0; let premi = 0; let hm = 0; let km = 0; let hkOp = 0;
-  const unit = new Set();
-  for (const r of alat.tabel.work_logs) {
-    if (r.deleted_at || r.tanggal < dari || r.tanggal > sampai) continue;
-    const o = op.get(Number(r.operator_id));
-    const jam = Math.max(0, nol(r.hm_akhir) - nol(r.hm_awal));
-    const tambahanSah = accAlat(r.id);
-    hm += jam;
-    km += Math.max(0, nol(r.km_akhir) - nol(r.km_awal));
-    hkOp += nol(r.hk);
-    upah += nol(r.hk) * nol(o?.tarif_harian);
-    if (tambahanSah) {
-      // HM sudah termasuk premi tercatat.
-      premi += nol(r.premi);
-    }
-    unit.add(Number(r.unit_id));
-  }
-  // HK/log operasi langsung sah; hanya tambahan yang menunggu persetujuan.
+  const operator = ringkasanOperatorAlat(alat, dari, sampai);
   if (!tempatAlat.isConnected) return;
-  const totalKebun = payrollWorkers(D.state.data, dari, sampai).reduce((n,r)=>n+r.total,0);
-  const totalOperator = operatorPayroll(alat, dari, sampai).reduce((n,r)=>n+r.total,0);
+  ringkasan.replaceWith(isiRingkasan(per, operator));
+  const totalKebun = payrollWorkers(D.state.data, dari, sampai).reduce((n, r) => n + r.total, 0);
+  const totalOperator = operator.total;
   const totalBox = tempat.querySelector('[data-total-upah]');
   if (totalBox) {
     totalBox.querySelector('dt').textContent = 'Total upah gabungan';
@@ -180,7 +184,7 @@ async function tempelAlatBerat(tempat, per) {
       if (tempatAlat.isConnected) tempatAlat.append(el('p.bantuan',{teks:'Pemeriksaan HK lintas bagian belum lengkap. Muat ulang dan periksa akses data.'}));
     }
   }
-  if (!unit.size) return;
+  if (!operator.unit.size) return;
 
   taruh(tempatAlat, el('div.lembar', {}, [
     el('div.lembar-kepala', {}, [el('h2', { teks: 'Alat Berat & Kendaraan' })]),
@@ -192,19 +196,19 @@ async function tempelAlatBerat(tempat, per) {
         // Hanya upah & premi operator. Solar dan servis sengaja TIDAK ikut —
         // itu biaya unit, bukan upah orang, dan tempatnya di laporan bagian
         // Alat Berat & Kendaraan sendiri.
-        { jenis: 'Upah operator', nilai: Math.round(upah) },
-        { jenis: 'Premi operator', nilai: Math.round(premi) },
+        { jenis: 'Upah operator', nilai: Math.round(operator.upah) },
+        { jenis: 'Premi operator', nilai: Math.round(operator.premi) },
       ], { kosong: 'Belum ada kegiatan unit pada periode ini.' }),
       el('p.bantuan', {
-        teks: `${unit.size} unit beroperasi · ${angka(hkOp, 2)} HK operator · `
-          + `${angka(hm, 1)} HM · ${angka(km, 1)} KM. `
+        teks: `${operator.unit.size} unit beroperasi · ${angka(operator.hk, 2)} HK operator · `
+          + `${angka(operator.hm, 1)} HM · ${angka(operator.km, 1)} KM. `
           + 'Upah dan premi operator sudah termasuk Total upah di atas. Premi menunggu persetujuan belum dihitung.',
       }),
     ]),
   ]));
 }
 
-function isiRingkasan(periode) {
+function isiRingkasan(periode, operator) {
   const t = transaksiPeriode(periode);
 
   const totalHk = t.hk.reduce((n, r) => n + (Number(r.hk) || 0), 0);
@@ -242,6 +246,14 @@ function isiRingkasan(periode) {
   const divisiBaris = [...perDivisi.entries()]
     .map(([id, nilai]) => ({ divisi: id ? D.labelRef('divisions', id) : '(tanpa divisi)', nilai }))
     .sort((a, b) => b.nilai - a.nilai);
+
+  if (operator) {
+    rincian.push(
+      { jenis: 'Upah operator Alat Berat & Kendaraan', baris: operator.barisUpah, nilai: operator.upah },
+      { jenis: 'Premi operator Alat Berat & Kendaraan', baris: operator.barisPremi, nilai: operator.premi },
+    );
+    divisiBaris.push({ divisi: 'Alat Berat & Kendaraan (upah operator)', nilai: operator.total });
+  }
 
   const terakhir = [...t.hk].sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)))[0];
 
