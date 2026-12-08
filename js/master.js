@@ -454,6 +454,21 @@ export function halamanMaster(namaTabel, { gambar, bisaEdit, kamus, hak }) {
   let kataCari = '';
   let tampilkanPeka = false;
   let hanyaAktif = false;
+  let tampilanBlok = 'gis';
+  const gis = namaTabel === 'blocks' ? D.state.data?.web?.gis : null;
+  const blokPusat = gis?.authoritative === true;
+  const idBlokAktif = Array.isArray(gis?.catalog?.blocks)
+    ? new Set(gis.catalog.blocks.filter((blok) => blok.active).map((blok) => blok.id))
+    : null;
+  const jenisTampilan = [
+    ['gis', 'Blok GIS aktif'], ['lokasi', 'Lokasi kerja'], ['arsip', 'Arsip'],
+  ];
+  const kategoriBlok = (baris) => {
+    if (!D.barisAktif(baris)) return 'arsip';
+    const id = gis.mappings?.[baris.id];
+    if (id) return !idBlokAktif || idBlokAktif.has(id) ? 'gis' : 'arsip';
+    return gis.general_locations?.[baris.id] ? 'lokasi' : 'arsip';
+  };
 
   const tempatTabel = el('div');
 
@@ -469,7 +484,8 @@ export function halamanMaster(namaTabel, { gambar, bisaEdit, kamus, hak }) {
     const semuaBaris = D.baris(namaTabel);
     let data = saringMaster(namaTabel, semuaBaris, divisiBoleh());
     const disaring = data.length !== semuaBaris.length;
-    if (hanyaAktif) data = data.filter(D.barisAktif);
+    if (blokPusat) data = data.filter((baris) => kategoriBlok(baris) === tampilanBlok);
+    else if (hanyaAktif) data = data.filter(D.barisAktif);
     if (kataCari) {
       const q = kataCari.toLowerCase();
       data = data.filter((r) => (def.cari || []).some(
@@ -523,7 +539,8 @@ export function halamanMaster(namaTabel, { gambar, bisaEdit, kamus, hak }) {
         jenis: f.t === 'money' ? 'uang' : f.t === 'num' || f.t === 'int' ? 'angka' : 'teks',
         pecahan: f.t === 'num' ? 2 : 0,
         nilai: namaTabel === 'blocks' && f.k === 'status'
-          ? (r) => !D.barisAktif(r) && (r.status ?? 'Aktif') === 'Aktif' ? 'Tidak dapat dipilih (GIS)' : (r.status ?? 'Aktif')
+          ? (r) => (blokPusat ? kategoriBlok(r) === 'arsip' : !D.barisAktif(r))
+            && (r.status ?? 'Aktif') === 'Aktif' ? 'Tidak dapat dipilih (GIS)' : (r.status ?? 'Aktif')
           : f.t === 'ref'
           ? (r) => D.labelRef(f.ref, r[f.k])
           : f.t === 'pilih_angka'
@@ -557,10 +574,15 @@ export function halamanMaster(namaTabel, { gambar, bisaEdit, kamus, hak }) {
       type: 'search', placeholder: `Cari ${def.tunggal}…`, 'aria-label': `Cari ${def.tunggal}`,
       style: 'max-width:16rem', oninput: (e) => { kataCari = e.target.value.trim(); gambarTabel(); },
     }),
-    el('label.samar', { style: 'display:flex;gap:.3rem;align-items:center;font-size:.85rem' }, [
-      el('input', { type: 'checkbox', onchange: (e) => { hanyaAktif = e.target.checked; gambarTabel(); } }),
-      'Hanya yang aktif',
-    ]),
+    blokPusat
+      ? el('select', {
+        'aria-label': 'Tampilan blok',
+        onchange: (e) => { tampilanBlok = e.target.value; gambarTabel(); },
+      }, jenisTampilan.map(([value, teks]) => el('option', { value, teks })))
+      : el('label.samar', { style: 'display:flex;gap:.3rem;align-items:center;font-size:.85rem' }, [
+        el('input', { type: 'checkbox', onchange: (e) => { hanyaAktif = e.target.checked; gambarTabel(); } }),
+        'Hanya yang aktif',
+      ]),
     def.f.some((f) => f.peka)
       ? el('label.samar', { style: 'display:flex;gap:.3rem;align-items:center;font-size:.85rem' }, [
         el('input', { type: 'checkbox', onchange: (e) => { tampilkanPeka = e.target.checked; gambarTabel(); } }),
