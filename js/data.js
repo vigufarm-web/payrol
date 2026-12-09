@@ -145,7 +145,9 @@ export function blokLainKomoditas(divisionId, blockIds) {
  */
 export function barisAktif(r) {
   if (r == null) return false;
-  const canonical=baris('blocks').includes(r)?(canonicalGISLocalId(state.data||{},'payrol',r.id)??r.gis_canonical_local_id):r.gis_canonical_local_id;
+  const blok=baris('blocks').includes(r);
+  if(blok&&r.lokasi_kerja===true&&!state.data?.web?.gis?.mappings?.[r.id])return (r.status??'Aktif')==='Aktif';
+  const canonical=blok?(canonicalGISLocalId(state.data||{},'payrol',r.id)??r.gis_canonical_local_id):r.gis_canonical_local_id;
   if(r.gis_active===false||(canonical!=null&&String(canonical)!==String(r.id)))return false;
   if ('status' in r) return (r.status ?? 'Aktif') === 'Aktif';
   if ('aktif' in r) return Number(r.aktif) === 1;
@@ -155,6 +157,21 @@ export function barisAktif(r) {
 export const aktif = (tabel) => baris(tabel).filter(barisAktif);
 
 const idBaru = (tabel) => baris(tabel).reduce((m, r) => Math.max(m, Number(r.id) || 0), 0) + 1;
+const namaLokasi = (nilai) => String(nilai ?? '').trim().replace(/\s+/g, ' ');
+function periksaNamaLokasi(daftar, nama, divisi) {
+  if (daftar.some((r) => Number(r.division_id) === divisi
+    && namaLokasi(r.nama_blok).toLowerCase() === nama.toLowerCase())) {
+    throw Error(`“${nama}” sudah tercatat pada divisi ini. Gunakan lokasi yang ada atau pilih nama lain.`);
+  }
+}
+
+function kodeLokasiKerja(daftar, id) {
+  const dipakai = new Set(daftar.map((r) => String(r.kode_blok ?? '').trim().toUpperCase()));
+  let nomor = id;
+  while (dipakai.has(`LK-${nomor}`)) nomor++;
+  return `LK-${nomor}`;
+}
+
 const sekarang = () => {
   const d = new Date();
   const p = (n) => String(n).padStart(2, '0');
@@ -839,6 +856,10 @@ export function gabungTiga(dasar, lokal, remote) {
       } else if (!(petaHasil.has(id) && !beda(petaHasil.get(id), l))) {
         // baris BARU lokal -> id baru (hindari tabrakan id baris baru remote)
         const baru = { ...l, id: ++maksId };
+        if (t === 'blocks' && l.lokasi_kerja === true) {
+          periksaNamaLokasi(barisHasil, namaLokasi(l.nama_blok), Number(l.division_id));
+          baru.kode_blok = kodeLokasiKerja(barisHasil, baru.id);
+        }
         if (baru.nomor_transaksi) {
           while (nomorAda.has(baru.nomor_transaksi)) baru.nomor_transaksi += '-B';
           nomorAda.add(baru.nomor_transaksi);
@@ -853,6 +874,25 @@ export function gabungTiga(dasar, lokal, remote) {
       if (idLokal.has(id)) continue;
       const i = barisHasil.findIndex((r) => Number(r.id) === id);
       if (i >= 0) barisHasil.splice(i, 1);
+    }
+  }
+
+  // Lokasi kerja baru dapat dipilih sebelum autosave selesai. Ikuti ID final
+  // hanya pada transaksi lokal yang membuat atau mengganti referensi lokasi.
+  const idLokasiBaru = new Map((lokal.tabel?.blocks || [])
+    .filter((r) => r.lokasi_kerja === true)
+    .map((r) => [Number(r.id), petaId.blocks?.get(Number(r.id))])
+    .filter(([id, baru]) => baru != null && baru !== id));
+  if (idLokasiBaru.size) {
+    for (const t of ['daily_payroll', 'borongan_transactions', 'lembur_transactions', 'premi_transactions']) {
+      const asal = new Map((dasar.tabel?.[t] || []).map((r) => [Number(r.id), r.block_id]));
+      const akhir = new Map((hasil.tabel[t] || []).map((r) => [Number(r.id), r]));
+      for (const row of lokal.tabel?.[t] || []) {
+        const id = Number(row.id), blok = Number(row.block_id), baru = idLokasiBaru.get(blok);
+        if (baru == null || Number(asal.get(id)) === blok) continue;
+        const target = akhir.get(petaId[t]?.get(id) ?? id);
+        if (target) target.block_id = baru;
+      }
     }
   }
 
@@ -879,7 +919,9 @@ export function gabungTiga(dasar, lokal, remote) {
       const match=key.match(/^(.+):(\d+)$/),t=match?.[1],id=match?.[2],baru=match&&petaId[t]?.get(Number(id));
       const finalKey=baru!=null?`${t}:${baru}`:key,other=gRemote?.snapshots?.[finalKey];
       if(baru==null&&beda(other,asal)&&beda(other,snapshot))throw Error('Riwayat referensi GIS transaksi yang sama berubah di perangkat lain. Periksa sebelum menyimpan.');
-      hasil.web.gis.snapshots[finalKey]=structuredClone(snapshot);
+      const salinan=structuredClone(snapshot),blokBaru=idLokasiBaru.get(Number(salinan?.local_block_id));
+      if(blokBaru!=null)salinan.local_block_id=blokBaru;
+      hasil.web.gis.snapshots[finalKey]=salinan;
     }
   }
   for (const kunci of ['adminPin', 'token']) {
@@ -955,6 +997,29 @@ export function tambah(tabel, isi) {
   captureGISSnapshot(state.data,'payrol',tabel,r);
   tandaiBerubah();
   return r;
+}
+
+export function tambahLokasiKerja({ nama, divisiId, keterangan }) {
+  if (state.aplikasi !== 'PayrollHK' || !state.data?.web?.gis?.authoritative) {
+    throw Error('Lokasi kerja hanya bisa ditambahkan di Payroll yang terhubung ke Peta Kebun.');
+  }
+  const namaBersih = namaLokasi(nama);
+  if (!namaBersih) throw Error('Nama lokasi wajib diisi.');
+  const divisi = cari('divisions', divisiId);
+  if (!barisAktif(divisi)) throw Error('Pilih divisi yang aktif.');
+  const daftar = baris('blocks');
+  const id = idBaru('blocks');
+  const waktu = sekarang();
+  const lokasi = {
+    id, kode_blok: kodeLokasiKerja(daftar, id), nama_blok: namaBersih,
+    division_id: Number(divisi.id), luas: 0, keterangan: String(keterangan ?? '').trim(),
+    status: 'Aktif', lokasi_kerja: true, gis_active: true, created_at: waktu, updated_at: waktu,
+  };
+  periksaTulis('tambah', 'blocks', lokasi);
+  periksaNamaLokasi(daftar, namaBersih, lokasi.division_id);
+  daftar.push(lokasi);
+  tandaiBerubah();
+  return lokasi;
 }
 
 export function tambahanTerkunci(tabel,id){

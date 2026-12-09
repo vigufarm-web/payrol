@@ -8,7 +8,7 @@ export function canonicalGISLocalId(data,app,localId){
  rows.sort((a,b)=>Number(app==='payrol'&&(a.status??'Aktif')!=='Aktif')-Number(app==='payrol'&&(b.status??'Aktif')!=='Aktif')||Number(a.id)-Number(b.id));
  return rows[0]?.id??null;
 }
-export function localBlocks(data,app){return (data.tabel?.[app==='payrol'?'blocks':'master_blok']||[]).map(r=>({id:r.id,name:app==='payrol'?r.nama_blok:r.nama,commodity:app==='payrol'?(r.komoditas||(data.tabel?.divisions||[]).find(d=>String(d.id)===String(r.division_id))?.nama_divisi):r.divisi,area:app==='payrol'?r.luas:r.luas_ha,canonical_local_id:r.gis_canonical_local_id,planted_on:app==='payrol'?data.web?.tanamBlok?.[r.id]||null:null}));}
+export function localBlocks(data,app){return (data.tabel?.[app==='payrol'?'blocks':'master_blok']||[]).map(r=>({id:r.id,name:app==='payrol'?r.nama_blok:r.nama,commodity:app==='payrol'?(r.komoditas||(data.tabel?.divisions||[]).find(d=>String(d.id)===String(r.division_id))?.nama_divisi):r.divisi,area:app==='payrol'?r.luas:r.luas_ha,...(app==='payrol'&&r.lokasi_kerja===true?{lokasiKerja:true}:{}),canonical_local_id:r.gis_canonical_local_id,planted_on:app==='payrol'?data.web?.tanamBlok?.[r.id]||null:null}));}
 function plantingDate(b,at='9999-12-31'){const groups=(b.plantings||[]).filter(p=>(!p.closed_on||p.closed_on>at)&&(!p.planted_on||p.planted_on<=at)),dates=[...new Set(groups.map(p=>p.planted_on).filter(Boolean))];return {date:dates.length===1&&groups.every(p=>p.planted_on)?dates[0]:null,multiple:dates.length>1};}
 export function buildGISPlan(data,catalog,app,manualMappings={}){
  if(catalog?.schema!==1||!Array.isArray(catalog.blocks)||typeof catalog.revision!=='string')throw Error('Format referensi GIS tidak dikenali.');
@@ -17,6 +17,7 @@ export function buildGISPlan(data,catalog,app,manualMappings={}){
  for(const d of data.tabel?.divisions||[])if(!divisions.has(norm(d.nama_divisi)))divisions.set(norm(d.nama_divisi),d);
  for(const b of catalog.blocks)if(b.active)for(const name of new Set([b.name,...b.aliases].map(norm))){if(!byName.has(name))byName.set(name,[]);byName.get(name).push(b);}
  for(const l of localBlocks(data,app)){
+  if(l.lokasiKerja)continue;
   let choices=mappings[l.id]?[byId.get(mappings[l.id])].filter(Boolean):(byName.get(norm(l.name))||[]).filter(b=>!l.commodity||norm(b.commodity)===norm(l.commodity));
   if(choices.length!==1){rows.push({local:l,status:choices.length?'ambiguous':'unmatched',candidates:choices.map(b=>b.id)});continue;}
   const b=choices[0],plant=plantingDate(b,catalog.as_of),area=b.gis_area_ha,division=app==='payrol'?divisions.get(norm(b.commodity)):null,commodityConflict=!!l.commodity&&norm(l.commodity)!==norm(b.commodity);
@@ -43,7 +44,7 @@ export function applyGISPlan(data,catalog,app,{allowDateConflicts=false,automati
   local.gis_block_id=row.gis.id;local.gis_version=row.gis.version;local.gis_area_basis=row.next.basis;
   g.mappings[local.id]=row.gis.id;applied++;
  }
- for(const local of data.tabel[app==='payrol'?'blocks':'master_blok']||[]){const id=g.mappings[local.id],b=id&&catalog.blocks.find(b=>b.id===id);if(id){local.gis_active=!!b?.active;local.gis_canonical_local_id=canonicalGISLocalId(data,app,local.id);}else if(g.authoritative)local.gis_active=!!g.general_locations?.[local.id];}
+ for(const local of data.tabel[app==='payrol'?'blocks':'master_blok']||[]){const id=g.mappings[local.id],b=id&&catalog.blocks.find(b=>b.id===id);if(id){local.gis_active=!!b?.active;local.gis_canonical_local_id=canonicalGISLocalId(data,app,local.id);}else if(g.authoritative)local.gis_active=(app==='payrol'&&local.lokasi_kerja===true)||!!g.general_locations?.[local.id];}
  g.catalog=structuredClone(catalog);g.last_checked=now;g.revision=catalog.revision;return {applied,unresolved:plan.rows.filter(r=>r.status!=='ready'),newGIS:plan.newGIS};
 }
 export function captureGISSnapshot(data,app,table,row,{replace=false,legacy=false,now=new Date().toISOString()}={}){
@@ -61,10 +62,10 @@ export function assertGISMasterEdit(data,app,table,id,patch){
  if(locked.some(k=>k in patch&&String(patch[k]??'')!==String(row[k]??'')))throw Error('Blok terhubung ke GIS. Ubah nama, luas, komoditas atau divisi melalui Peta Kebun lalu perbarui referensi.');
 }
 export function assertGISMasterStructure(data,app,table){if(table===(app==='payrol'?'blocks':'master_blok')&&data.web?.gis?.authoritative)throw Error('Tambah atau nonaktifkan blok melalui Peta Kebun; riwayat lokal tetap disimpan.');}
-export function assertGISBlockActive(data,app,row){const g=data.web?.gis;if(!g)return;const local=app==='payrol'?localBlocks(data,app).find(l=>String(l.id)===String(row.block_id)):localBlocks(data,app).find(l=>norm(l.name)===norm(row.blok));const id=local&&g.mappings?.[local.id],b=id&&g.catalog?.blocks?.find(b=>b.id===id),canonical=local&&(canonicalGISLocalId(data,app,local.id)??local.canonical_local_id);if(canonical!=null&&String(canonical)!==String(local.id))throw Error('Master ini duplikat. Pilih master blok GIS utama untuk transaksi baru; riwayat lama tetap tersimpan.');if(local&&g.general_locations?.[local.id])return;if(g.authoritative&&(app==='payrol'?row.block_id!=null&&row.block_id!=='':!!String(row.blok||'').trim())&&(!id||!b))throw Error('Blok ini belum dipetakan ke GIS. Hubungkan referensi melalui admin sebelum transaksi baru.');if(b&&!b.active)throw Error('Blok GIS sudah nonaktif. Pilih blok pengganti untuk transaksi baru.');}
+export function assertGISBlockActive(data,app,row){const g=data.web?.gis;if(!g)return;const local=app==='payrol'?localBlocks(data,app).find(l=>String(l.id)===String(row.block_id)):localBlocks(data,app).find(l=>norm(l.name)===norm(row.blok));const id=local&&g.mappings?.[local.id],b=id&&g.catalog?.blocks?.find(b=>b.id===id),canonical=local&&(canonicalGISLocalId(data,app,local.id)??local.canonical_local_id);if(canonical!=null&&String(canonical)!==String(local.id))throw Error('Master ini duplikat. Pilih master blok GIS utama untuk transaksi baru; riwayat lama tetap tersimpan.');if(local&&(local.lokasiKerja||g.general_locations?.[local.id]))return;if(g.authoritative&&(app==='payrol'?row.block_id!=null&&row.block_id!=='':!!String(row.blok||'').trim())&&(!id||!b))throw Error('Blok ini belum dipetakan ke GIS. Hubungkan referensi melalui admin sebelum transaksi baru.');if(b&&!b.active)throw Error('Blok GIS sudah nonaktif. Pilih blok pengganti untuk transaksi baru.');}
 export function createGISLocalBlocks(data,catalog,app){
  const plan=buildGISPlan(data,catalog,app),table=app==='payrol'?'blocks':'master_blok',rows=data.tabel[table]||=[];let created=0;const skipped=[];
- for(const b of plan.newGIS){if(rows.some(r=>norm(app==='payrol'?r.nama_blok:r.nama)===norm(b.name))){skipped.push(b);continue;}const division=app==='payrol'?(data.tabel.divisions||[]).find(d=>norm(d.nama_divisi)===norm(b.commodity)):null;if(app==='payrol'&&!division){skipped.push(b);continue;}const id=rows.reduce((n,r)=>Math.max(n,Number(r.id)||0),0)+1;rows.push(app==='payrol'?{id,kode_blok:b.name,nama_blok:b.name,division_id:division.id,komoditas:b.commodity,status:'Aktif'}:{id,nama:b.name,divisi:b.commodity});created++;}
+ for(const b of plan.newGIS){if(rows.some(r=>!(app==='payrol'&&r.lokasi_kerja===true)&&norm(app==='payrol'?r.nama_blok:r.nama)===norm(b.name))){skipped.push(b);continue;}const division=app==='payrol'?(data.tabel.divisions||[]).find(d=>norm(d.nama_divisi)===norm(b.commodity)):null;if(app==='payrol'&&!division){skipped.push(b);continue;}const id=rows.reduce((n,r)=>Math.max(n,Number(r.id)||0),0)+1;rows.push(app==='payrol'?{id,kode_blok:b.name,nama_blok:b.name,division_id:division.id,komoditas:b.commodity,status:'Aktif'}:{id,nama:b.name,divisi:b.commodity});created++;}
  return {created,skipped};
 }
 
@@ -84,7 +85,7 @@ export function gisSyncDay(now=new Date().toISOString()) {
 export function gisSyncDue(data,now=new Date().toISOString()) {
  const rows=data?.tabel?.blocks,divisions=data?.tabel?.divisions;
  const missing=Array.isArray(rows)&&Array.isArray(divisions)&&nurseryPadiMissing(rows,divisions);
- const pending=Array.isArray(rows)&&rows.some(r=>nurseryName(r.nama_blok)&&Number(r.luas||0)===0&&!data?.web?.gis?.mappings?.[r.id]&&!data?.web?.gis?.general_locations?.[r.id]);
+ const pending=Array.isArray(rows)&&rows.some(r=>r.lokasi_kerja!==true&&nurseryName(r.nama_blok)&&Number(r.luas||0)===0&&!data?.web?.gis?.mappings?.[r.id]&&!data?.web?.gis?.general_locations?.[r.id]);
  return !!data?.web?.gis?.reference_access && (missing||pending||data.web.gis.last_success_day!==gisSyncDay(now));
 }
 const nurseryName=name=>/^(?:nurser[yi]|nurser[yi] (?:padi|pisang))$/i.test(String(name||'').trim());
@@ -103,7 +104,7 @@ export function automaticGISData(source,catalog,app,now=new Date().toISOString()
  // legacy coded plots without a GIS match remain historical, never guessed.
  g.general_locations||={};
  if(app==='payrol'&&nurseryPadiMissing(rows,divisions)){const padi=divisions.find(d=>norm(d.nama_divisi)==='padi'),id=rows.reduce((m,r)=>Math.max(m,Number(r.id)||0),0)+1;rows.push({id,kode_blok:'Nursery Padi',nama_blok:'Nursery Padi',division_id:padi.id,komoditas:'Padi',status:'Aktif',luas:0});g.general_locations[id]=true;}
- for(const l of localBlocks(data,app))if(!g.mappings[l.id]&&Number(l.area||0)===0&&/^(?:ph(?:\s|$)|packing(?:\s|$)|nurser[yi](?:\s+(?:padi|pisang))?$|barak(?:\s|$)|jalan kebun$|kantor$|gudang$|workshop$|pos security$|all area(?:\s|$)|semua area$)/i.test(l.name))g.general_locations[l.id]=true;
+ for(const l of localBlocks(data,app))if(!l.lokasiKerja&&!g.mappings[l.id]&&Number(l.area||0)===0&&/^(?:ph(?:\s|$)|packing(?:\s|$)|nurser[yi](?:\s+(?:padi|pisang))?$|barak(?:\s|$)|jalan kebun$|kantor$|gudang$|workshop$|pos security$|all area(?:\s|$)|semua area$)/i.test(l.name))g.general_locations[l.id]=true;
  g.authoritative=true;
  // Reuse only unambiguous existing names first, preserving numeric identities.
  const first=applyGISPlan(data,catalog,app,{allowDateConflicts:true,now});

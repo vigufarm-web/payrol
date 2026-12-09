@@ -364,6 +364,33 @@ function formPanel(namaTabel, baris, saatSelesai, divisiBoleh = null) {
 
 // ------------------------------------------------------------ halaman
 
+function formLokasiKerja(saatSelesai) {
+  const nama = el('input', { type: 'text', required: true });
+  const divisi = pilihan(D.aktif('divisions').map((r) => ({ nilai: r.id, label: r.nama_divisi })), null);
+  divisi.required = true;
+  const keterangan = el('textarea', { rows: 2 });
+  const galat = el('div', { role: 'alert' });
+  const form = el('form.form', {
+    onsubmit: (e) => {
+      e.preventDefault();
+      kosongkan(galat);
+      try {
+        D.tambahLokasiKerja({ nama: nama.value, divisiId: divisi.value, keterangan: keterangan.value });
+      } catch (e) {
+        galat.append(kesalahan([e.message]));
+        return;
+      }
+      dialog.tutup();
+      pesan('Lokasi kerja ditambahkan. Periksa status penyimpanan di bagian atas.', 'sukses');
+      saatSelesai();
+    },
+  }, [galat, isian('Nama lokasi *', nama), isian('Divisi *', divisi), isian('Keterangan', keterangan)]);
+  const dialog = panel('Tambah lokasi kerja', form, [
+    el('button.tombol-samar', { type: 'button', teks: 'Batal', onclick: () => dialog.tutup() }),
+    el('button.tombol-utama', { type: 'button', teks: 'Simpan', onclick: () => form.requestSubmit() }),
+  ]);
+}
+
 // ---------------------------------------------------------------------
 // Saring daftar master sesuai divisi yang diceklis untuk pengguna ini.
 // Dari lima tabel master, hanya BLOK yang punya kolom divisi; sisanya
@@ -467,7 +494,7 @@ export function halamanMaster(namaTabel, { gambar, bisaEdit, kamus, hak }) {
     if (!D.barisAktif(baris)) return 'arsip';
     const id = gis.mappings?.[baris.id];
     if (id) return !idBlokAktif || idBlokAktif.has(id) ? 'gis' : 'arsip';
-    return gis.general_locations?.[baris.id] ? 'lokasi' : 'arsip';
+    return baris.lokasi_kerja === true || gis.general_locations?.[baris.id] ? 'lokasi' : 'arsip';
   };
 
   const tempatTabel = el('div');
@@ -481,6 +508,7 @@ export function halamanMaster(namaTabel, { gambar, bisaEdit, kamus, hak }) {
   const kelolaBlokPenuh = () => namaTabel === 'blocks' && !!hak?.kelolaBlok?.();
   const divisiBoleh = () => (kelolaBlokPenuh() ? null : (hak?.divisi ? hak.divisi() : null));
   const gambarTabel = () => {
+    if (tombolLokasi) tombolLokasi.hidden = tampilanBlok !== 'lokasi';
     const semuaBaris = D.baris(namaTabel);
     let data = saringMaster(namaTabel, semuaBaris, divisiBoleh());
     const disaring = data.length !== semuaBaris.length;
@@ -568,12 +596,19 @@ export function halamanMaster(namaTabel, { gambar, bisaEdit, kamus, hak }) {
     );
   };
 
+  const tombolLokasi = blokPusat && bisaEdit() && kelolaBlokPenuh()
+    ? el('button.tombol-utama', {
+      type: 'button', teks: 'Tambah lokasi kerja', hidden: true,
+      onclick: () => formLokasiKerja(() => { kataCari = ''; kotakCari.value = ''; gambarTabel(); }),
+    })
+    : null;
+  const kotakCari = el('input', {
+    type: 'search', placeholder: `Cari ${def.tunggal}…`, 'aria-label': `Cari ${def.tunggal}`,
+    style: 'max-width:16rem', oninput: (e) => { kataCari = e.target.value.trim(); gambarTabel(); },
+  });
   const alat = el('div.lembar-kepala', {}, [
     el('h2', { teks: def.judul }),
-    el('input', {
-      type: 'search', placeholder: `Cari ${def.tunggal}…`, 'aria-label': `Cari ${def.tunggal}`,
-      style: 'max-width:16rem', oninput: (e) => { kataCari = e.target.value.trim(); gambarTabel(); },
-    }),
+    kotakCari,
     blokPusat
       ? el('select', {
         'aria-label': 'Tampilan blok',
@@ -599,7 +634,8 @@ export function halamanMaster(namaTabel, { gambar, bisaEdit, kamus, hak }) {
         onclick: () => gabungBlokKembar(() => { gambarTabel(); gambar(); }),
       })
       : null,
-    bisaEdit()
+    tombolLokasi,
+    bisaEdit() && !blokPusat
       ? el('button.tombol-utama', {
         type: 'button', teks: `Tambah ${def.tunggal}`,
         onclick: () => formPanel(namaTabel, null, () => { gambarTabel(); gambar(); }, divisiBoleh()),
