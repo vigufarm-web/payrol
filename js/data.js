@@ -565,7 +565,7 @@ export async function intipMeta(path = state.path) {
   return isi.meta || null;
 }
 
-export async function muat(password, path = state.path) {
+export async function muat(password, path = state.path, { bolehTerapkan = () => true } = {}) {
   const { isi, sha } = await gh.bacaFile(path);
   if (!isi) {
     throw new Error(`Belum ada file data di repo (${path}). `
@@ -573,6 +573,7 @@ export async function muat(password, path = state.path) {
   }
   const data = await bukaAmplop(isi, password);
   if (!data.aplikasi) throw new Error('Isi file data tidak dikenali.');
+  if (!bolehTerapkan()) return null;
   state.path = path;
   state.aplikasi = data.aplikasi;
   state.data = data;
@@ -589,7 +590,7 @@ export async function muat(password, path = state.path) {
   return data;
 }
 
-export const muatUlang = () => muat(state.password, state.path);
+export const muatUlang = (opsi) => muat(state.password, state.path, opsi);
 
 /**
  * Membaca BAGIAN LAIN (mis. payroll.json dari bagian alat berat) hanya untuk

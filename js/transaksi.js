@@ -971,7 +971,8 @@ function formHK(barisAda, tgl, saatSelesai) {
     el('button.tombol-samar', { type: 'button', teks: 'Batal', onclick: () => p.tutup() }),
     el('button.tombol-utama', { type: 'button', teks: 'Simpan', onclick: singleSave(async()=>{try{await simpan();}catch(e){pesan(e.message,'awas',10);}}) }),
   );
-  const p = panel(barisAda ? 'Ubah HK harian' : 'Tambah HK harian', badan, aksi);
+  const p = panel(barisAda ? 'Ubah HK harian' : 'Tambah HK harian', badan, aksi,
+    { tutupOtomatis: false });
 }
 
 /**
@@ -1322,7 +1323,7 @@ function formMassal(tgl, saatSelesai) {
   const p = panel('Input HK untuk banyak pekerja & blok', badan, [
     el('button.tombol-samar', { type: 'button', teks: 'Batal', onclick: () => p.tutup() }),
     el('button.tombol-utama', { type: 'button', teks: 'Simpan semua', onclick: singleSave(async()=>{try{await simpan();}catch(e){pesan(e.message,'awas',10);}}) }),
-  ]);
+  ], { tutupOtomatis: false });
 }
 
 let tglHK = null;

@@ -13,7 +13,7 @@ import { el, kosongkan, taruh, pesan, tanya, panel, isian, waktu, angka, namaBul
 import * as skemaPayroll from './skema-payroll.js';
 import * as skemaAlat from './skema-alat.js';
 import { halamanMaster } from './master.js';
-import { halamanHK, halamanBorongan, halamanLemburPremi, halamanTerhapus } from './transaksi.js?v=hk-repeat-20261027';
+import { halamanHK, halamanBorongan, halamanLemburPremi, halamanTerhapus } from './transaksi.js?v=jaga-form-hk-20261231';
 import { halamanRingkasan, halamanPayroll, halamanRekap } from './laporan.js?v=operasional-audit-1';
 import {
   halamanLogHarian, halamanSolar, halamanServis,
@@ -742,18 +742,22 @@ export const setAutoMuat = (aktif) => {
 };
 let timerAutoMuat = null;
 let sedangPeriksa = false;
+const bolehMuatOtomatis = () => !D.state.belumDisimpan && !document.hidden
+  && !document.querySelector('[role="dialog"], dialog[open]');
 async function periksaDataBaru() {
-  if (sedangPeriksa || D.modeLokal() || !autoMuatAktif()) return;
-  if (D.state.belumDisimpan || document.hidden) return;
-  if (document.querySelector('.panel, .dialog')) return;   // jangan ganggu form terbuka
+  if (sedangPeriksa || D.modeLokal() || !autoMuatAktif() || !bolehMuatOtomatis()) return;
+  const { path, data, sha } = D.state;
+  const bolehTerapkan = () => bolehMuatOtomatis() && D.state.path === path
+    && D.state.data === data && D.state.sha === sha;
   sedangPeriksa = true;
   try {
     const { isi } = await gh.bacaFile('data/daftar.json');
-    const revBaru = Number(isi?.dataset?.[D.state.path]?.rev) || 0;
-    const revSaya = Number(D.state.data?.rev) || 0;
-    if (revBaru > revSaya) {
-      await D.muatUlang();
+    const revBaru = Number(isi?.dataset?.[path]?.rev) || 0;
+    const revSaya = Number(data?.rev) || 0;
+    if (revBaru > revSaya && bolehTerapkan()) {
+      if (!await D.muatUlang({ bolehTerapkan })) return;
       await P.muatPusat();
+      if (!bolehMuatOtomatis() || D.state.path !== path) return;
       gambar();
       pesan(`Data diperbarui admin lain (rev ${D.state.data.rev}) — layar ini ikut disegarkan.`,
         'info', 6);

@@ -169,7 +169,7 @@ export function mintaTeks(judul, keterangan, {
 }
 
 /** Panel geser dari kanan untuk form tambah/ubah. */
-export function panel(judul, isi, aksi = []) {
+export function panel(judul, isi, aksi = [], { tutupOtomatis = true } = {}) {
   const tutup = () => { latar.remove(); document.removeEventListener('keydown', tombol); };
   const tombol = (e) => { if (e.key === 'Escape') tutup(); };
   const badan = el('div.panel-isi', {}, [isi]);
@@ -181,9 +181,11 @@ export function panel(judul, isi, aksi = []) {
     badan,
     aksi.length ? el('footer.panel-kaki', {}, aksi) : null,
   ]);
-  const latar = el('div.latar-panel', { onclick: (e) => { if (e.target === latar) tutup(); } }, [kotak]);
+  const latar = el('div.latar-panel', {
+    onclick: (e) => { if (tutupOtomatis && e.target === latar) tutup(); },
+  }, [kotak]);
   document.body.append(latar);
-  document.addEventListener('keydown', tombol);
+  if (tutupOtomatis) document.addEventListener('keydown', tombol);
   const fokus = badan.querySelector('input, select, textarea');
   if (fokus) fokus.focus();
   return { tutup, badan };
