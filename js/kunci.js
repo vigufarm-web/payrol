@@ -60,7 +60,11 @@ export async function bukaAmplop(amplop, password) {
   const { aes, mac } = await turunkanKunci(password, salt, iterasi);
 
   const sah = await crypto.subtle.verify('HMAC', mac, b64ke(amplop.mac), gabung(salt, nonce, sandi));
-  if (!sah) throw new Error('Password salah, atau file data sudah berubah/rusak.');
+  if (!sah) {
+    const galat = new Error('Password salah, atau file data sudah berubah/rusak.');
+    galat.code = 'PASSWORD_DATA_TIDAK_VALID';
+    throw galat;
+  }
 
   const padat = new Uint8Array(await crypto.subtle.decrypt(
     { name: 'AES-CTR', counter: blokCounter(nonce), length: 64 }, aes, sandi));

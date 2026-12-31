@@ -169,14 +169,21 @@ const halamanPertama = (m) => {
 // =====================================================================
 // Layar kunci
 // =====================================================================
-async function layarKunci() {
+const KUNCI_SANDI_DATA = 'app.sandi';
+function hapusSesiData() {
+  sessionStorage.removeItem(KUNCI_SANDI_DATA);
+  P.keluar();
+}
+
+async function layarKunci({ galatAwal, sandiSesi = '' } = {}) {
   const kotak = el('div.kunci-kotak');
   kosongkan(akar).append(el('div.kunci', {}, [kotak]));
 
   const daftar = D.state.daftar?.dataset || {};
   const pilihanPath = Object.keys(daftar);
-  const sandi = el('input', { type: 'password', autocomplete: 'current-password', required: true });
+  const sandi = el('input', { type: 'password', autocomplete: 'current-password', required: !sandiSesi });
   const tempatGalat = el('div');
+  if (galatAwal) tempatGalat.append(el('div.kesalahan', { role: 'alert' }, [galatAwal.message]));
   const tempatMeta = el('div.kunci-meta', {}, [el('p', { teks: 'Mengambil keterangan data…' })]);
 
   // Pemilih bagian hanya muncul kalau memang ada lebih dari satu dataset
@@ -199,20 +206,25 @@ async function layarKunci() {
       const tombol = form.querySelector('button[type=submit]');
       tombol.disabled = true;
       tombol.textContent = 'Membuka…';
-      let terbuka = false;
+      const memakaiSesi = !sandi.value && !!sandiSesi;
+      const password = sandi.value || sandiSesi;
       try {
-        await D.muat(sandi.value);
-        terbuka = true;
+        await D.muat(password);
       } catch (err) {
+        if (memakaiSesi && err.code === 'PASSWORD_DATA_TIDAK_VALID') {
+          hapusSesiData();
+          sandiSesi = '';
+          sandi.required = true;
+          bantuanSandi.textContent = 'Masukkan Password data yang berlaku.';
+        }
         tempatGalat.append(el('div.kesalahan', { role: 'alert' }, [err.message]));
         tombol.disabled = false;
         tombol.textContent = 'Buka data';
         sandi.select();
+        return;
       }
-      if (terbuka) {
-        sessionStorage.setItem('app.sandi', sandi.value);
-        await bangunKerangka();
-      }
+      sessionStorage.setItem(KUNCI_SANDI_DATA, password);
+      await bangunKerangka();
     },
   }, [
     pilihBagian ? (() => {
@@ -226,9 +238,15 @@ async function layarKunci() {
       });
       return el('div', {}, [tautan, bungkus]);
     })() : null,
-    isian('Password data', sandi, { bantuan: 'Password yang diisi di aplikasi desktop, menu Sinkron GitHub.' }),
+    isian('Password data', sandi),
     el('button.tombol-utama', { type: 'submit', teks: 'Buka data' }),
   ]);
+  const bantuanSandi = el('p.bantuan', {
+    teks: sandiSesi
+      ? 'Sesi tab ini masih tersedia. Kosongkan Password data lalu tekan Buka data untuk mencoba lagi.'
+      : 'Password yang diisi di aplikasi desktop, menu Sinkron GitHub.',
+  });
+  sandi.parentElement.append(bantuanSandi);
 
   const logo = el('div.kunci-logo');
   logo.innerHTML = `
@@ -459,7 +477,7 @@ function bangunMenu() {
           if (D.state.belumDisimpan && !await tanya('Keluar tanpa menyimpan?',
             'Ada perubahan yang belum disimpan ke GitHub. Perubahan itu akan hilang.',
             { ya: 'Keluar', bahaya: true })) return;
-          sessionStorage.removeItem('app.sandi');
+          hapusSesiData();
           location.reload();
         },
       }),
@@ -780,15 +798,15 @@ export async function muatUlangData() {
 // =====================================================================
 (async function mulai() {
   await D.muatDaftar();
-  const tersimpan = sessionStorage.getItem('app.sandi');
-  if (tersimpan) {
-    try {
-      await D.muat(tersimpan);
-      await bangunKerangka();
-      return;
-    } catch {
-      sessionStorage.removeItem('app.sandi');
-    }
+  const tersimpan = sessionStorage.getItem(KUNCI_SANDI_DATA);
+  if (!tersimpan) { await layarKunci(); return; }
+  try {
+    await D.muat(tersimpan);
+  } catch (galatAwal) {
+    const sandiTidakValid = galatAwal.code === 'PASSWORD_DATA_TIDAK_VALID';
+    if (sandiTidakValid) hapusSesiData();
+    await layarKunci({ galatAwal, sandiSesi: sandiTidakValid ? '' : tersimpan });
+    return;
   }
-  await layarKunci();
+  await bangunKerangka();
 })();
